@@ -61,8 +61,12 @@
     .st-termgroups { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-2); padding-left: 52px; }
     .st-termgroup { display: flex; align-items: flex-start; gap: var(--space-2); }
     .st-termgroup .st-terms { margin-top: 0; padding-left: 0; }
-    .st-termlang { flex: 0 0 22px; font-size: 10px; font-weight: var(--font-semibold); letter-spacing: .04em;
+    .st-termlang { flex: 0 0 40px; font-size: 10px; font-weight: var(--font-semibold); letter-spacing: .04em;
       line-height: 20px; color: var(--text-muted); }
+    .st-areas .st-term { background: color-mix(in srgb, var(--color-secondary) 10%, transparent); border-color: color-mix(in srgb, var(--color-secondary) 30%, transparent); }
+    .st-areachecks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-1) var(--space-3); }
+    .st-areacheck { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--text-primary); cursor: pointer; }
+    .st-areacheck input { accent-color: var(--color-secondary); }
     .st-termnone { font-size: var(--text-xs); line-height: 20px; color: var(--text-muted); }
 
     /* Ciudades: país + estado, y estado fuera de la programación del barrido */
@@ -247,7 +251,7 @@
               <div class="st-sectionhead">
                 <div>
                   <h3 class="st-sectiontitle">Search cities</h3>
-                  <p class="st-sectionsub">Where the engine searches. Each state is swept on its own weekday. The grid carries one city per state — the main metro area — and a state with more than one searches them in order, up to the daily cap.</p>
+                  <p class="st-sectionsub" id="citySub">Where the engine searches. Each state is swept on its own weekday. The grid carries one city per state — the main metro area — and a state with more than one searches them in order, up to the daily cap.</p>
                 </div>
                 <button class="op-btn-apply" onclick="openCityModal()">New city</button>
               </div>
@@ -343,6 +347,12 @@
           <div class="field-hint">Enter or comma adds a term; × removes it. Spanish terms are searched in Spain.</div>
           <div class="field-error" id="posTermsErrorEs"></div>
         </div>
+        <div class="form-group" style="margin-top: 14px;">
+          <span class="form-label">Areas</span>
+          <div class="st-areachecks" id="posAreasInput"></div>
+          <div class="field-hint">The engine discards decision makers from other areas, except those in general management.</div>
+          <div class="field-error" id="posAreasError"></div>
+        </div>
         <div class="form-group modal-row" style="margin-top: 14px;">
           <label class="toggle-switch"><input type="checkbox" id="posActiveInput" checked><span class="toggle-slider"></span></label>
           <span class="text-sm" style="color: var(--text-secondary);">Position active</span>
@@ -371,6 +381,7 @@
             <option value="">Select a country</option>
             <option value="US">United States</option><option value="ES">Spain</option>
           </select>
+          <div class="field-hint" id="cityCountryHint"></div>
         </div>
         <div class="form-group" id="cityStateGroup" style="margin-top: 14px;">
           <label class="form-label" for="cityStateInput">State</label>
@@ -637,8 +648,25 @@
     // cruzados por nombre: 54 términos. Los de inglés se buscan en USA y los de español en
     // España; una posición sin términos en español no se busca en España.
     const POSITIONS_ES = {"Accounting & Finance": ["administrativo contable", "técnico de cuentas a pagar", "técnico de cuentas a cobrar", "contable", "técnico contable"], "Administrative & Executive Assistant": ["asistente de dirección"], "Construction Estimating & Support": ["técnico de presupuestos"], "Customer Service & Intake": ["atención al cliente bilingüe", "gestor de cobros", "atención al cliente", "administrativo de admisión"], "Data & Analytics": ["analista de datos"], "Data Entry & Back Office": ["grabador de datos"], "E-commerce Support": ["atención al cliente ecommerce", "administrativo de pedidos"], "Engineering & Technical Design": ["delineante"], "HR & Recruiting": ["técnico de recursos humanos", "técnico de nóminas", "técnico de selección", "coordinador de selección"], "Healthcare Administrative Support": ["coordinador de citas", "coordinador de personal"], "IT Support": ["técnico helpdesk", "técnico de soporte informático"], "Inside Sales & Business Development": ["concertador de citas", "comercial de desarrollo de negocio", "comercial telefónico", "teleprospector"], "Insurance & Benefits Operations": ["tramitador de siniestros", "gestor de cuentas de seguros", "atención al cliente seguros", "tramitador de pólizas"], "Legal Support": ["asistente legal", "atención al cliente legal", "administrativo de historias clínicas", "paralegal"], "Logistics & Supply Chain Support": ["comercial de transporte", "técnico de tráfico", "administrativo de facturación de transporte", "coordinador de logística"], "Marketing & Content": ["redactor de contenidos", "coordinador de marketing", "community manager"], "Medical Billing & RCM": ["facturación médica", "codificador clínico", "tramitador de autorizaciones médicas", "técnico de ciclo de ingresos"], "Mortgage Processing": ["tramitador de préstamos", "tramitador de hipotecas"], "Project Management & PMO": ["coordinador de proyectos"], "Property Management Coordination": ["coordinador de alquileres", "administrativo de fincas"], "Software Development": ["desarrollador .net", "ingeniero qa"]};
+    // Áreas de cada posición (HUSPL-13.1): el motor descarta a los decisores de otras áreas.
+    const AREA_LABELS = { finance: 'Finance', sales: 'Sales', marketing: 'Marketing', operations: 'Operations',
+      human_resources: 'Human resources', technology: 'Technology', legal: 'Legal' };
+    const POSITION_AREAS = {
+      'Accounting & Finance': ['finance', 'operations'], 'Administrative & Executive Assistant': ['operations'],
+      'Construction Estimating & Support': ['operations'], 'Customer Service & Intake': ['operations', 'sales', 'finance'],
+      'Data & Analytics': ['technology', 'finance', 'operations'], 'Data Entry & Back Office': ['operations', 'finance'],
+      'E-commerce Support': ['operations', 'sales'], 'Engineering & Technical Design': ['operations', 'technology'],
+      'HR & Recruiting': ['human_resources', 'operations', 'finance'], 'Healthcare Administrative Support': ['operations'],
+      'IT Support': ['technology', 'operations'], 'Inside Sales & Business Development': ['sales'],
+      'Insurance & Benefits Operations': ['operations', 'sales'], 'Legal Support': ['legal', 'operations'],
+      'Logistics & Supply Chain Support': ['operations', 'sales', 'finance'], 'Marketing & Content': ['marketing', 'sales'],
+      'Medical Billing & RCM': ['finance', 'operations'], 'Mortgage Processing': ['operations', 'finance'],
+      'Project Management & PMO': ['operations', 'technology'], 'Property Management Coordination': ['operations', 'sales'],
+      'Software Development': ['technology']
+    };
     const POSITIONS_SEED = POSITIONS_CATALOG.map(function (p) {
-      return { id: p.id, name: p.name, active: p.isActive, terms: p.terms.slice(), termsEs: (POSITIONS_ES[p.name] || []).slice() };
+      return { id: p.id, name: p.name, active: p.isActive, terms: p.terms.slice(), termsEs: (POSITIONS_ES[p.name] || []).slice(),
+        areas: (POSITION_AREAS[p.name] || []).slice() };
     });
     const POS_KEY = 'positionsCatalog';
 
@@ -648,6 +676,7 @@
         if (Array.isArray(s) && s.length) {
           // Un catálogo guardado antes de los términos en español los recibe del seed.
           s.forEach(function (p) { if (!Array.isArray(p.termsEs)) p.termsEs = (POSITIONS_ES[p.name] || []).slice(); });
+          s.forEach(function (p) { if (!Array.isArray(p.areas)) p.areas = (POSITION_AREAS[p.name] || []).slice(); });
           return s;
         }
       } catch (e) {}
@@ -764,6 +793,7 @@
           '<div class="st-termgroups">' +
             termGroup('EN', p.terms, 'No terms') +
             termGroup('ES', p.termsEs, 'No terms · not searched in Spain') +
+            '<div class="st-areas">' + termGroup('Areas', (p.areas || []).map(a => AREA_LABELS[a] || a), 'No areas · decision makers are not discarded by area') + '</div>' +
           '</div>' +
         '</article>';
       }).join('');
@@ -795,6 +825,11 @@
       document.getElementById('posActiveInput').checked = p ? p.active : true;
       draft.en = p ? p.terms.slice() : [];
       draft.es = p ? p.termsEs.slice() : [];
+      const cur = p ? (p.areas || []) : [];
+      document.getElementById('posAreasInput').innerHTML = Object.keys(AREA_LABELS).map(k =>
+        '<label class="st-areacheck"><input type="checkbox" name="posArea" value="' + k + '"' + (cur.indexOf(k) >= 0 ? ' checked' : '') +
+        ' onchange="updatePosSaveState()"><span>' + AREA_LABELS[k] + '</span></label>').join('');
+      document.getElementById('posAreasError').style.display = 'none';
       ['posNameError', 'posTermsErrorEn', 'posTermsErrorEs'].forEach(i => document.getElementById(i).style.display = 'none');
       ['en', 'es'].forEach(l => { document.getElementById(LANG[l].input).value = ''; renderDraftTerms(l); });
       document.getElementById('positionModal').classList.add('active');
@@ -804,10 +839,11 @@
 
     // Save queda deshabilitado sin nombre o sin al menos un término en inglés; el español es
     // opcional. Lo escrito y no confirmado cuenta, porque al salir del campo se agrega.
+    const posAreas = () => Array.from(document.querySelectorAll('input[name="posArea"]:checked')).map(i => i.value);
     function updatePosSaveState() {
       const name = document.getElementById('posNameInput').value.trim();
       const hasEn = draft.en.length > 0 || !!norm(document.getElementById('termInputEn').value);
-      document.getElementById('posSaveBtn').disabled = !(name && hasEn);
+      document.getElementById('posSaveBtn').disabled = !(name && hasEn && posAreas().length);
     }
 
     function renderDraftTerms(lang, flagged) {
@@ -858,7 +894,7 @@
       const active = document.getElementById('posActiveInput').checked;
       let ok = true;
       ['posNameError', 'posTermsErrorEn', 'posTermsErrorEs'].forEach(i => document.getElementById(i).style.display = 'none');
-      if (!name || !draft.en.length) return;
+      if (!name || !draft.en.length || !posAreas().length) return;
       const sameName = positions.find(p => p.id !== editingId && p.name.toLowerCase() === name.toLowerCase());
       if (sameName) { showFieldError('posNameError', `“${sameName.name}” already exists.`); ok = false; }
       // Un término vive en una sola posición dentro de su idioma: con dos dueños, la vacante
@@ -876,10 +912,10 @@
       if (!ok) return;
       if (editingId) {
         const p = positions.find(x => x.id === editingId);
-        p.name = name; p.active = active; p.terms = draft.en.slice(); p.termsEs = draft.es.slice();
+        p.name = name; p.active = active; p.terms = draft.en.slice(); p.termsEs = draft.es.slice(); p.areas = posAreas();
         showToast('Position updated', 'success');
       } else {
-        positions.push({ id: 'pos-' + Date.now().toString(36), name, active, terms: draft.en.slice(), termsEs: draft.es.slice() });
+        positions.push({ id: 'pos-' + Date.now().toString(36), name, active, terms: draft.en.slice(), termsEs: draft.es.slice(), areas: posAreas() });
         showToast('Position created', 'success');
       }
       savePositions(positions); closePositionModal(); renderPositions();
@@ -975,7 +1011,8 @@
       const pool = cities.filter(c => c.country === cityCountry());
       const active = pool.filter(c => c.active).length;
       let line = shown + ' of ' + pool.length + ' cities · ' + active + ' active';
-      if (pool.some(c => c.state)) {
+      if (cityCountry() === 'ES') line += ' · searched every weekday';
+      else if (pool.some(c => c.state)) {
         const searched = pool.filter(c => rm[c.id] && rm[c.id].searched).length;
         const states = new Set(pool.filter(c => c.active && c.state).map(c => c.state)).size;
         const cap = getCap();
@@ -1004,6 +1041,7 @@
     // solo se muestra donde hay más de una: con una sola, un "#1" no dice nada.
     function goCityPage(n) { cityPage = n; renderCities(true); }
 
+    const CITY_SUB_US = document.getElementById('citySub').textContent;
     function renderCities(keepPage) {
       if (!keepPage) cityPage = 1;
       document.getElementById('cityCap').value = getCap();
@@ -1012,6 +1050,14 @@
 
       const q = fold(document.getElementById('citySearch').value.trim());
       const ct = cityCountry();
+      // En España no hay estados ni tope por estado: cada ciudad activa se busca todos los días hábiles.
+      const isES = ct === 'ES';
+      if (isES) document.getElementById('cityState').value = 'all';
+      document.getElementById('cityState').disabled = isES;
+      document.getElementById('cityCap').disabled = isES;
+      document.getElementById('citySub').textContent = isES
+        ? 'Where the engine searches. In Spain every active city is searched every weekday, with no states and no per-state cap.'
+        : CITY_SUB_US;
       const st = document.getElementById('cityState').value;
       const d = document.getElementById('cityDay').value;
 
@@ -1022,7 +1068,7 @@
         const s = c.state ? stateOf(c.state) : null;
         if (c.country !== ct) return false;
         if (st !== 'all' && c.state !== st) return false;
-        if (d !== 'all' && !(s && String(s.weekday) === d)) return false;
+        if (d !== 'all' && !isES && !(s && String(s.weekday) === d)) return false;
         if (cityFilter === 'active' && !c.active) return false;
         if (cityFilter === 'inactive' && c.active) return false;
         if (!q) return true;
@@ -1047,7 +1093,9 @@
       list.innerHTML = rows.slice((cityPage - 1) * PAGE_SIZE, cityPage * PAGE_SIZE).map(c => {
         const s = c.state ? stateOf(c.state) : null, r = rm[c.id];
         const place = COUNTRIES[c.country] + (s ? ' · ' + c.state + ' · ' + esc(s.name) : '');
-        const day = s && s.weekday != null
+        const day = c.country === 'ES'
+          ? '<span class="st-day">Every weekday</span>'
+          : s && s.weekday != null
           ? '<span class="st-day">' + DAYS_LONG[s.weekday] + '</span>'
           : '<span class="st-noday">' + NOT_SCHEDULED + '</span>';
         return '<div class="st-city' + (c.active ? '' : ' is-off') + '" data-id="' + c.id + '">' +
@@ -1082,6 +1130,7 @@
     function onCityCountryChange() {
       const country = document.getElementById('cityCountryInput').value;
       document.getElementById('cityStateGroup').style.display = country === 'US' ? '' : 'none';
+      document.getElementById('cityCountryHint').textContent = country === 'ES' ? 'Cities in Spain are searched every weekday.' : '';
       suggestPriority();
     }
     function suggestPriority() {
