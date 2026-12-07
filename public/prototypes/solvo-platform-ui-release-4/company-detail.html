@@ -446,8 +446,8 @@
        Release 4 (PEM) — lo que cambia sobre lo anterior:
        · Cabecera: estado de la empresa (COMPANY_STATES), tipo (COMPANY_TYPES), dominio
          (la clave de la empresa) y sede país · división · ciudad (placeLabel).
-       · Info: sede en tres niveles, triggers, ICP rotulado como el del país (puntaje
-         mínimo del prompt de empresas de ese país). "Size fit" se retira: el tramo de
+       · Info: sede en tres niveles, triggers, ICP rotulado como el del país (lo
+         define el prompt de empresas de ese país). "Size fit" se retira: el tramo de
          tamaño ahora lo define el ICP de cada país.
        · Research: "Run research" es una solicitud al trigger Investigación a pedido
          (openResearchRequestPopup → addRequest). Se muestra la última solicitud de la
@@ -527,9 +527,6 @@
       return [placeLabel(company, false), countryName(company.countryCode)].filter(Boolean).join(' · ');
     }
     function dmRoleLabel(code) { const r = decisionRole(code); return r ? r.label : roleCodeLabel(code); }
-    function companyIcpPrompt() {
-      return ENGINE_PROMPTS.find(function (p) { return p.country === company.countryCode && p.analysis === 'companies' && p.status === 'active'; }) || null;
-    }
     // Solicitudes de la empresa, la más reciente primero.
     function companyRequests(triggerId) {
       return MOCK_REQUESTS.filter(function (r) { return r.triggerId === triggerId && r.companyId === company.id; })
@@ -732,13 +729,10 @@
           }).join('')
         : '<em>None</em>';
 
-      const prompt = companyIcpPrompt();
-
       el.innerHTML =
         '<dl class="cd-analysis">' +
           specRow(countryName(company.countryCode) + ' ICP', score, 'ICP score, from 0 to 100') +
-          specRow('ICP of reference', esc(countryName(company.countryCode)) +
-            (prompt ? ' · minimum score ' + prompt.icpMinScore + ' · prompt v' + prompt.version : '')) +
+          specRow('ICP of reference', esc(countryName(company.countryCode))) +
           specRow('Signals', signalRow) +
           (company.isExcluded
             ? specRow('Disqualified by', '<strong>' + esc(leadSignalLabel(company.exclusionReason)) + '</strong>', null, true)
@@ -865,7 +859,6 @@
       const meta = [
         h.serviceId ? esc(serviceName(h.serviceId)) : 'Solvo Platform',
         h.triggerId ? esc(triggerName(h.triggerId)) : null,
-        h.promptVersion ? 'prompt ' + esc(h.promptVersion) : null,
         esc(formatWhen(h.at))
       ].filter(Boolean).join('<span class="vd-dot">·</span>');
       const who = e.src === 'dm'

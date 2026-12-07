@@ -4035,7 +4035,7 @@ function bookingFunnel(days) {
     20.3 TÉRMINOS POR PAÍS ....... ENGINE_TERMS, POSITION_AREAS
     20.4 TRIGGERS ................ ENGINE_TRIGGERS
     20.5 ROLES DE DECISOR ........ DECISION_ROLES
-    20.6 PROMPTS ................. ENGINE_PROMPTS
+    20.6 PROMPTS ................. ENGINE_PROMPTS (por país y servicio, sin versiones)
     20.7 ENVÍOS DE COLD OUTREACH . OUTREACH_SCHEDULES
     20.8 ENTIDADES NUEVAS ........ empresas, vacantes y decisores de España y de
                                    los países de contratación
@@ -4149,6 +4149,8 @@ const ENGINE_STAGES = [
 const HIRING_COUNTRIES = ['CO', 'MX', 'AR', 'PE', 'GT', 'KE', 'PH'];
 const ENGINE_SERVICES_SEED = [
   { id: 'svc-indeed', stage: 'vacancies', name: 'Indeed', provider: 'Oxylabs', unit: 'requests', unitCostUsd: 0.0022 },
+  { id: 'svc-glassdoor', stage: 'vacancies', name: 'Glassdoor', provider: 'Apify', unit: 'results', unitCostUsd: 0.001 },
+  { id: 'svc-tecnoempleo', stage: 'vacancies', name: 'Tecnoempleo', provider: 'Firecrawl', unit: 'credits', unitCostUsd: 0.00083 },
   { id: 'svc-linkedin', stage: 'vacancies', name: 'LinkedIn', provider: 'Apify', unit: 'results', unitCostUsd: 0.001 },
   { id: 'svc-computrabajo', stage: 'vacancies', name: 'Computrabajo', provider: 'Firecrawl', unit: 'credits', unitCostUsd: 0.00083 },
   { id: 'svc-theirstack', stage: 'vacancies', name: 'TheirStack', provider: 'TheirStack', unit: 'credits', unitCostUsd: 0.0059 },
@@ -4167,7 +4169,7 @@ const ENGINE_SERVICES_SEED = [
 // Settings escribe aquí; borrar las claves r4* devuelve el prototipo al seed.
 // Versión del seed: al cambiarla, la configuración guardada en el navegador se
 // descarta y se vuelve al seed, para que nadie quede viendo una configuración vieja.
-const R4_SEED_VERSION = '5';
+const R4_SEED_VERSION = '6';
 (function resetStaleConfig() {
   try {
     if (localStorage.getItem('r4SeedVersion') !== R4_SEED_VERSION) {
@@ -4332,43 +4334,36 @@ const DECISION_ROLES_SEED = [
 const DECISION_ROLES = engineLoad('r4Roles', DECISION_ROLES_SEED);
 function decisionRole(code) { return DECISION_ROLES.find(function (r) { return r.code === code; }) || null; }
 
-/* ---- 20.6 Prompts por país y reglas --------------------------------------- */
-// Cada país tiene un prompt por análisis. El ICP del país va en el texto del prompt de
-// empresas; su puntaje mínimo para calificar es un campo aparte. Un país se usa en un
-// trigger cuando tiene activo el prompt de cada análisis que ese trigger ejecuta.
-const PROMPT_ANALYSES = [
-  { key: 'vacancies', label: 'Vacancy analysis' },
-  { key: 'companies', label: 'Company analysis' },
-  { key: 'decision_makers', label: 'Decision-maker analysis' }
-];
+/* ---- 20.6 Prompts por país y servicio ------------------------------------ */
+// Cada prompt es de un país y de un servicio de análisis. Un país puede tener varios
+// prompts del mismo servicio: el servicio elige por su nombre los que usa. Sin versiones:
+// se crean y se editan. Si un servicio procesa algo de un país sin prompts suyos, ese
+// registro queda con error.
+const PROMPT_SERVICES = ENGINE_SERVICES_SEED.filter(function (s) { return /analysis$/.test(s.stage); });
 const ENGINE_PROMPTS_SEED = (function buildPrompts() {
   const out = [];
-  const icp = { US: { min: 60, size: '20–300 employees' }, ES: { min: 55, size: '10–1,000 employees' } };
   ENGINE_COUNTRIES.forEach(function (c, ci) {
-    PROMPT_ANALYSES.forEach(function (a, ai) {
-      const sales = c.group === 'sales';
-      const version = sales ? (a.key === 'vacancies' ? 4 : 3) : 1;
-      const p = {
-        id: 'prm-' + c.code.toLowerCase() + '-' + a.key, country: c.code, analysis: a.key,
-        model: 'gpt-4.1-mini', version: version, status: 'active',
-        updatedDays: 3 + ((ci * 3 + ai * 5) % 24), updatedBy: 'uuid-staff-005',
-        text: a.key === 'vacancies'
-          ? 'Normalize the posting from ' + c.name + ' (' + c.language + '): map it to a catalog position, read the location, modality, seniority, languages and up to 10 skills. When the posting states a salary, keep it with its currency (' + c.currency + ') and period, and calculate the annual salary in USD. Decide whether the role can be filled with remote talent and give your confidence and reason.'
-          : a.key === 'companies'
-            ? 'Normalize the company data from any source, verify it is the company that published the opening, classify its type (direct employer, staffing agency or government) and score it against the ' + c.name + ' ICP' + (icp[c.code] ? ' (' + icp[c.code].size + ')' : '') + '.'
-            : 'Assign each person a role from the decision-maker roles table and its level. Discard people outside the areas of the company openings, unless the role is general management.'
-      };
-      if (a.key === 'companies') p.icpMinScore = icp[c.code] ? icp[c.code].min : 50;
-      out.push(p);
+    const sales = c.group === 'sales';
+    const list = [
+      { svc: 'svc-vacancy-analysis', name: 'Remote viability',
+        text: 'Normalize the posting from ' + c.name + ' (' + c.language + '): map it to a catalog position, read the location, modality, seniority, languages and up to 10 skills. When the posting states a salary, keep it with its currency (' + c.currency + ') and period, and calculate the annual salary in USD. Decide whether the role can be filled with remote talent and give your confidence and reason.' },
+      { svc: 'svc-company-analysis', name: 'Company consolidation',
+        text: 'Merge the company data from every source into one record, verify it is the company that published the opening and classify its type: direct employer, staffing agency or government.' },
+      { svc: 'svc-company-analysis', name: 'ICP qualification',
+        text: 'Score the company from 0 to 100 against the ' + c.name + ' ICP, list the signals behind the score, write a short summary and decide whether it qualifies.' }
+    ];
+    if (sales) list.push({ svc: 'svc-dm-analysis', name: 'Role assignment',
+      text: 'Assign each person a role from the decision-maker roles table and its level. Discard people outside the areas of the company openings, unless the role is general management.' });
+    list.forEach(function (p, pi) {
+      out.push({ id: 'prm-' + c.code.toLowerCase() + '-' + (pi + 1), country: c.code, serviceId: p.svc, name: p.name,
+        model: 'gpt-4.1-mini', text: p.text, updatedDays: 3 + ((ci * 3 + pi * 5) % 24), updatedBy: 'uuid-staff-005' });
     });
   });
   return out;
 })();
 const ENGINE_PROMPTS = engineLoad('r4Prompts', ENGINE_PROMPTS_SEED);
-function countryPromptsComplete(country) {
-  return PROMPT_ANALYSES.every(function (a) {
-    return ENGINE_PROMPTS.some(function (p) { return p.country === country && p.analysis === a.key && p.status === 'active'; });
-  });
+function promptsOf(country, serviceId) {
+  return ENGINE_PROMPTS.filter(function (p) { return p.country === country && (!serviceId || p.serviceId === serviceId); });
 }
 
 
@@ -4510,7 +4505,6 @@ const PORTAL_SERVICE = { indeed: 'svc-indeed', linkedin: 'svc-linkedin', computr
     else if (v.remoteViable === false) v.entityState = 'discarded';
     else if (v.aiConfidence === null || v.aiConfidence === undefined) v.entityState = 'analyzed';
     else v.entityState = 'viable';
-    v.promptVersion = v.aiConfidence !== null && v.aiConfidence !== undefined ? 'v' + (v.countryCode === 'US' || v.countryCode === 'ES' ? 4 : 1) : null;
   });
   // El trigger de la empresa es la unión de los de sus vacantes.
   MOCK_COMPANIES.forEach(function (c) {
@@ -4538,8 +4532,8 @@ const PORTAL_SERVICE = { indeed: 'svc-indeed', linkedin: 'svc-linkedin', computr
 // Estado anterior y nuevo, servicio, trigger, versión de prompt y fecha.
 const ENTITY_HISTORY = [];
 (function seedEntityHistory() {
-  function push(entity, id, from, to, serviceId, triggerId, at, promptVersion, note) {
-    ENTITY_HISTORY.push({ entity: entity, entityId: id, from: from, to: to, serviceId: serviceId, triggerId: triggerId, promptVersion: promptVersion || null, at: at, note: note || null });
+  function push(entity, id, from, to, serviceId, triggerId, at, note) {
+    ENTITY_HISTORY.push({ entity: entity, entityId: id, from: from, to: to, serviceId: serviceId, triggerId: triggerId, at: at, note: note || null });
   }
   function plus(iso, minutes) { return new Date(parseStamp(iso).getTime() + minutes * 60000).toISOString(); }
   MOCK_VACANCIES.forEach(function (v) {
@@ -4547,34 +4541,34 @@ const ENTITY_HISTORY = [];
     push('vacancy', v.id, null, 'detected', s0.serviceId, s0.triggerId, s0.at);
     if (v.entityState === 'detected') return;
     const t1 = plus(s0.at, 12);
-    if (v.entityState === 'analyzed') { push('vacancy', v.id, 'detected', 'analyzed', 'svc-vacancy-analysis', s0.triggerId, t1, null, 'Analyzed before the remote-viability verdict existed.'); return; }
-    push('vacancy', v.id, 'detected', 'analyzed', 'svc-vacancy-analysis', s0.triggerId, t1, v.promptVersion);
+    if (v.entityState === 'analyzed') { push('vacancy', v.id, 'detected', 'analyzed', 'svc-vacancy-analysis', s0.triggerId, t1, 'Analyzed before the remote-viability verdict existed.'); return; }
+    push('vacancy', v.id, 'detected', 'analyzed', 'svc-vacancy-analysis', s0.triggerId, t1);
     const verdict = v.entityState === 'closed' ? (v.remoteViable === false ? 'discarded' : 'viable') : v.entityState;
-    push('vacancy', v.id, 'analyzed', verdict, 'svc-vacancy-analysis', s0.triggerId, plus(t1, 1), v.promptVersion, (v.aiReasons || [])[0] || null);
-    v.sources.slice(1).forEach(function (s) { push('vacancy', v.id, verdict, verdict, s.serviceId, s.triggerId, s.at, null, 'Also found by ' + serviceName(s.serviceId) + '; kept as one opening.'); });
-    if (v.entityState === 'closed') push('vacancy', v.id, verdict, 'closed', s0.serviceId, s0.triggerId, plus(s0.at, 60 * 24 * 30), null, 'Not seen again in 30 days.');
+    push('vacancy', v.id, 'analyzed', verdict, 'svc-vacancy-analysis', s0.triggerId, plus(t1, 1), (v.aiReasons || [])[0] || null);
+    v.sources.slice(1).forEach(function (s) { push('vacancy', v.id, verdict, verdict, s.serviceId, s.triggerId, s.at, 'Also found by ' + serviceName(s.serviceId) + '; kept as one opening.'); });
+    if (v.entityState === 'closed') push('vacancy', v.id, verdict, 'closed', s0.serviceId, s0.triggerId, plus(s0.at, 60 * 24 * 30), 'Not seen again in 30 days.');
   });
   MOCK_COMPANIES.forEach(function (c) {
     const first = MOCK_VACANCIES.filter(function (v) { return v.companyId === c.id; }).sort(function (a, b) { return parseStamp(a.sources[0].at) - parseStamp(b.sources[0].at); })[0];
     const trg = first ? first.sources[0].triggerId : (c.triggerIds[0] || 'trg-research');
     const t0 = first ? plus(first.sources[0].at, 13) : (c.createdAt + 'T10:00:00.000Z');
-    push('company', c.id, null, 'detected', first ? 'svc-vacancy-analysis' : null, trg, t0, null, first ? 'Detected with the opening ' + first.title + '.' : 'Created in the platform.');
+    push('company', c.id, null, 'detected', first ? 'svc-vacancy-analysis' : null, trg, t0, first ? 'Detected with the opening ' + first.title + '.' : 'Created in the platform.');
     if (c.entityState === 'detected') return;
     const t1 = plus(t0, 4);
     const essentials = c.sizeEmployees && c.industryCode && c.domain;
-    push('company', c.id, 'detected', essentials ? 'enriched' : 'missing_data', 'svc-apollo-company', trg, t1, null, essentials ? null : 'Apollo returned the company without ' + (!c.domain ? 'domain' : !c.sizeEmployees ? 'size' : 'industry') + '.');
-    if (!essentials && c.entityState !== 'missing_data') push('company', c.id, 'missing_data', 'enriched', 'svc-brightdata', trg, plus(t1, 3), null, 'Bright Data completed the essential data.');
+    push('company', c.id, 'detected', essentials ? 'enriched' : 'missing_data', 'svc-apollo-company', trg, t1, essentials ? null : 'Apollo returned the company without ' + (!c.domain ? 'domain' : !c.sizeEmployees ? 'size' : 'industry') + '.');
+    if (!essentials && c.entityState !== 'missing_data') push('company', c.id, 'missing_data', 'enriched', 'svc-brightdata', trg, plus(t1, 3), 'Bright Data completed the essential data.');
     if (c.entityState === 'qualified' || c.entityState === 'excluded') {
-      push('company', c.id, 'enriched', c.entityState, 'svc-company-analysis', trg, plus(t1, 8), 'v3', c.entityState === 'excluded' ? 'Staffing agency: competes with Solvo.' : 'ICP score ' + c.icpScore + '.');
+      push('company', c.id, 'enriched', c.entityState, 'svc-company-analysis', trg, plus(t1, 8), c.entityState === 'excluded' ? 'Staffing agency: competes with Solvo.' : 'ICP score ' + c.icpScore + '.');
     }
   });
   MOCK_CONTACTS.forEach(function (ct) {
     if (!ct.roleCode) return;
     const at = (ct.analyzedAt || ct.createdAt || daysAgoIso(5)) + (String(ct.analyzedAt || '').length === 10 ? 'T12:00:00.000Z' : '');
     push('decision_maker', ct.id, null, 'found', (ct.providers && ct.providers.person) || 'svc-apollo-people', 'trg-new-clients', at);
-    push('decision_maker', ct.id, 'found', 'analyzed', 'svc-dm-analysis', 'trg-new-clients', plus(at, 2), 'v3', 'Role ' + (decisionRole(ct.roleCode) || { label: ct.roleCode }).label + '.');
+    push('decision_maker', ct.id, 'found', 'analyzed', 'svc-dm-analysis', 'trg-new-clients', plus(at, 2), 'Role ' + (decisionRole(ct.roleCode) || { label: ct.roleCode }).label + '.');
     if (ct.dmState === 'with_contact' || ct.dmState === 'contacted') push('decision_maker', ct.id, 'analyzed', 'with_contact', 'svc-contact', 'trg-new-clients', plus(at, 3));
-    if (ct.dmState === 'contacted') push('decision_maker', ct.id, 'with_contact', 'contacted', 'svc-outreach-us', null, plus(at, 60 * 20), null, 'Cold email · United States.');
+    if (ct.dmState === 'contacted') push('decision_maker', ct.id, 'with_contact', 'contacted', 'svc-outreach-us', null, plus(at, 60 * 20), 'Cold email · United States.');
   });
   function daysAgoIso(n) { return new Date(Date.now() - n * 86400000).toISOString().slice(0, 10); }
 })();

@@ -377,9 +377,6 @@
           'Can be covered with remote talent') +
         specRow('Confidence', Math.round(vacancy.aiConfidence * 100) + '%',
           'Confidence of the verdict') +
-        specRow('Prompt', vacancy.promptVersion
-          ? 'Vacancy analysis · ' + esc(countryName(vacancy.countryCode)) + ' · ' + esc(vacancy.promptVersion)
-          : '', 'Prompt and version of the analysis') +
         specRow('Why', esc((vacancy.aiReasons || [])[0] || ''), null, true);
     }
 
@@ -514,7 +511,6 @@
       const meta = [
         h.by ? esc(h.by) : (h.serviceId ? esc(serviceLabel(h.serviceId)) : '<span class="vd-tl-system">Engine</span>'),
         h.triggerId ? esc(triggerName(h.triggerId)) : '',
-        h.promptVersion ? 'prompt ' + esc(h.promptVersion) : '',
         esc(formatWhen(h.at))
       ].filter(Boolean).join('<span class="vd-dot">·</span>');
       return '<article class="vd-tl-item">' +
@@ -811,7 +807,7 @@
         if (from !== to && from !== 'closed') {
           vacancy.entityState = to;
           ENTITY_HISTORY.push({ entity: 'vacancy', entityId: vacancy.id, from: from, to: to, serviceId: null, triggerId: null,
-            promptVersion: null, at: new Date().toISOString(), note: 'Changed by hand in the platform.', by: user.name });
+            at: new Date().toISOString(), note: 'Changed by hand in the platform.', by: user.name });
         }
       }
 

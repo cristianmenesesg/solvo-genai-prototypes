@@ -187,10 +187,10 @@
               <div class="st-sectionhead">
                 <div>
                   <h3 class="st-sectiontitle">Prompts by country</h3>
-                  <p class="st-sectionsub">The prompt of each analysis by country, with its versions.</p>
+                  <p class="st-sectionsub">The prompts of each country, by analysis service.</p>
                 </div>
               </div>
-              <div class="r4-tablewrap" id="promptTable"></div>
+              <div class="r4-citylist-groups" id="promptTable"></div>
             </div>
 
             <!-- Section: Scheduled sends -->
@@ -374,8 +374,8 @@
        · ENGINE_TRIGGERS ......... engineSave('r4Triggers')
        · ENGINE_TERMS ............ engineSave('r4Terms')
        · DECISION_ROLES .......... engineSave('r4Roles')
-       · ENGINE_PROMPTS .......... engineSave('r4Prompts') — estados active | draft |
-                                    archived ("Previous"); rbac.js solo siembra active.
+       · ENGINE_PROMPTS .......... engineSave('r4Prompts') — país, servicio de análisis,
+                                    nombre, modelo y texto; sin versiones.
        · OUTREACH_SCHEDULES ...... engineSave('r4Outreach')
        · POSITIONS_CATALOG + POSITION_AREAS y la geografía (ENGINE_COUNTRIES,
          GEO_DIVISIONS, GEO_CITIES) no tienen clave en rbac.js: esta página los guarda
@@ -387,8 +387,8 @@
        servicios; no hay un "hasta dónde llega" aparte.
 
        Reglas que la interfaz hace cumplir (HUPEM-1.1):
-       · Un país se usa en un trigger cuando tiene activo el prompt de cada análisis
-         que ese trigger ejecuta (missingPrompts).
+       · Los prompts no condicionan los triggers: cada servicio de análisis lee los de
+         su servicio y del país de lo que procesa, y sin prompts ese registro queda con error.
        · Un término nuevo entra inactivo en todos los triggers; cada término es de una
          posición y un país, y no se repite dentro del país.
        · Un trigger solo ofrece ciudades activas. Desactivar una división desactiva sus
@@ -567,12 +567,6 @@
       return false;
     }
     const TRIGGER_STAGES = ENGINE_STAGES.filter(s => s.key !== 'outreach');
-    // Prompts que necesita un país en este trigger: los de los análisis que el trigger ejecuta.
-    const STAGE_ANALYSIS = { vacancy_analysis: 'vacancies', company_analysis: 'companies', dm_analysis: 'decision_makers' };
-    function missingPrompts(code, t) {
-      const used = Object.keys(STAGE_ANALYSIS).filter(k => stageRuns(t, k)).map(k => STAGE_ANALYSIS[k]);
-      return PROMPT_ANALYSES.filter(a => used.indexOf(a.key) >= 0 && !ENGINE_PROMPTS.some(p => p.country === code && p.analysis === a.key && p.status === 'active')).map(a => a.label);
-    }
 
     function renderTriggersSection() {
       const m = document.getElementById('trgMount');
@@ -759,22 +753,17 @@
     function tabCountries(t) {
       return '<div class="r4-countrylist">' + ENGINE_COUNTRIES.map(c => {
           const on = t.countries.indexOf(c.code) >= 0;
-          const miss = missingPrompts(c.code, t);
-          const blocked = miss.length && !on;
           const nCities = activeCityIds(c.code).length;
-          return '<label class="r4-country' + (on ? ' is-on' : '') + (blocked ? ' is-blocked' : '') + '">' +
-            '<input type="checkbox"' + (on ? ' checked' : '') + (blocked ? ' disabled' : '') + ' onchange="toggleTrgCountry(\'' + c.code + '\', this.checked)">' +
+          return '<label class="r4-country' + (on ? ' is-on' : '') + '">' +
+            '<input type="checkbox"' + (on ? ' checked' : '') + ' onchange="toggleTrgCountry(\'' + c.code + '\', this.checked)">' +
             '<span><span class="r4-country-name">' + esc(c.name) + '</span>' +
             '<span class="r4-country-meta">' + esc(c.language) + ' · ' + plural(nCities, 'active city', 'active cities') + ' · ' + (c.group === 'hiring' ? 'Hiring country' : 'Sales country') + '</span>' +
-            (miss.length ? '<span class="r4-why">Missing prompt: ' + esc(miss.join(', ')) + '</span>' : '') +
             '</span></label>';
         }).join('') + '</div>';
     }
     function toggleTrgCountry(code, on) {
       const t = trgDraft;
       if (on) {
-        const miss = missingPrompts(code, t);
-        if (miss.length) { showToast(countryName(code) + ': missing prompt for ' + miss.join(', '), 'error'); renderTriggersSection(); return; }
         if (t.countries.indexOf(code) < 0) t.countries.push(code);
         if (t.searchBy === 'terms' || t.searchBy === 'both') {
           activeCityIds(code).forEach(id => { if (!t.locations.some(l => l.cityId === id)) t.locations.push({ cityId: id }); });
@@ -990,8 +979,6 @@
       if (!t.name || !t.name.trim()) { trgTab = 'general'; renderTriggersSection(); showToast('The trigger needs a name', 'error'); return; }
       if (t.activation.mode === 'cron' && !t.activation.days.length) { trgTab = 'general'; renderTriggersSection(); showToast('Choose at least one weekday', 'error'); return; }
       if (t.activation.mode === 'cron' && !t.activation.time) { showToast('Choose the time of the schedule', 'error'); return; }
-      const blocked = t.countries.filter(c => missingPrompts(c, t).length);
-      if (blocked.length) { trgTab = 'countries'; renderTriggersSection(); showToast(blocked.map(countryName).join(', ') + ': missing prompts', 'error'); return; }
       if (ENGINE_TRIGGERS.some(x => x.id !== t.id && fold(x.name) === fold(t.name))) { showToast('Another trigger already has that name', 'error'); return; }
       // Limpieza: lo que quedó fuera de los países del trigger no se guarda.
       t.locations = t.locations.filter(l => { const c = GEO_CITIES.find(x => x.id === l.cityId); return c && t.countries.indexOf(c.country) >= 0; });
@@ -1471,118 +1458,89 @@
     }
 
     /* ========================================================================
-       PROMPTS BY COUNTRY — matriz país × análisis, con versiones
-       Una versión nueva entra como borrador; activarla deja la anterior como
-       "Previous" para volver a ella.
+       PROMPTS BY COUNTRY — desplegable por país con sus prompts
+       Cada prompt es de un país y de un servicio de análisis; un país puede tener
+       varios del mismo servicio. Sin versiones: se crean, se editan y se duplican.
        ======================================================================== */
     const PROMPT_MODELS = ['gpt-4.1-mini', 'gpt-4.1', 'gpt-4o-mini'];
-    const PROMPT_STATUS = { active: { label: 'Active', tone: 'success' }, draft: { label: 'Draft', tone: 'warning' }, archived: { label: 'Previous', tone: 'neutral' } };
-    const promptsFor = (code, key) => ENGINE_PROMPTS.filter(p => p.country === code && p.analysis === key).sort((a, b) => b.version - a.version);
+    const promptService = id => (PROMPT_SERVICES.find(s => s.id === id) || { name: id });
     const savePrompts = () => engineSave('r4Prompts', ENGINE_PROMPTS);
+    let promptOpen = { US: true };
     function renderPrompts() {
-      document.getElementById('promptTable').innerHTML = '<table class="r4-table"><thead><tr><th>Country</th>' + PROMPT_ANALYSES.map(a => '<th>' + esc(a.label) + '</th>').join('') + '</tr></thead><tbody>' +
-        ENGINE_COUNTRIES.map(c => {
-          const none = !ENGINE_PROMPTS.some(p => p.country === c.code);
-          return '<tr><td><span class="r4-cellname">' + esc(c.name) + '</span><span class="r4-cellsub">' + esc(c.language) + '</span>' +
-            (none ? '<button class="op-actionbtn" style="margin-top: 6px;" onclick="openCopyPromptsModal(\'' + c.code + '\')">Copy from another country</button>' : '') + '</td>' +
-            PROMPT_ANALYSES.map(a => {
-              const list = promptsFor(c.code, a.key);
-              const act = list.find(p => p.status === 'active');
-              const draft = list.find(p => p.status === 'draft');
-              return '<td><button type="button" class="r4-promptcell" onclick="openPromptModal(\'' + c.code + '\', \'' + a.key + '\')">' +
-                (act
-                  ? '<span class="r4-promptver">v' + act.version + '</span><span class="r4-cellsub">' + esc(act.model) + ' · updated ' + daysAgoLabel(act.updatedDays) + (act.icpMinScore != null ? ' · min. score ' + act.icpMinScore : '') + '</span>'
-                  : '<span class="badge badge-danger">Missing</span><span class="r4-cellsub">' + (draft ? 'Draft to activate' : 'No prompt') + '</span>') +
-                (draft && act ? '<span class="r4-chip is-warn">Draft v' + draft.version + '</span>' : '') + '</button></td>';
-            }).join('') + '</tr>';
-        }).join('') + '</tbody></table>';
+      const order = id => PROMPT_SERVICES.findIndex(s => s.id === id);
+      document.getElementById('promptTable').innerHTML = ENGINE_COUNTRIES.map(c => {
+        const list = promptsOf(c.code).slice().sort((a, b) => order(a.serviceId) - order(b.serviceId) || a.name.localeCompare(b.name));
+        const open = !!promptOpen[c.code];
+        const head = '<div class="r4-citylist-head" role="button" tabindex="0" aria-expanded="' + open + '" onclick="promptToggle(\'' + c.code + '\')" onkeydown="if ((event.key === \'Enter\' || event.key === \' \') && event.target === this) { event.preventDefault(); promptToggle(\'' + c.code + '\'); }">' +
+          CHEVRON + '<strong>' + esc(c.name) + '</strong><span class="r4-citylist-count">' + esc(c.language) + ' · ' + (list.length ? plural(list.length, 'prompt') : 'No prompts') + '</span>' +
+          '<span class="r4-citylist-actions"><button type="button" class="r4-linkbtn" onclick="event.stopPropagation(); openPromptModal(\'' + c.code + '\')">New prompt</button></span></div>';
+        if (!open) return '<div class="r4-citylist-group">' + head + '</div>';
+        return '<div class="r4-citylist-group">' + head +
+          (list.length ? '<div class="r4-promptlist">' + list.map(p =>
+            '<button type="button" class="r4-promptrow" onclick="openPromptModal(\'' + c.code + '\', \'' + p.id + '\')">' +
+              '<span class="r4-promptname">' + esc(p.name) + '</span>' +
+              '<span class="r4-chip is-plain">' + esc(promptService(p.serviceId).name) + '</span>' +
+              '<span class="r4-cellsub">' + esc(p.model) + ' · updated ' + daysAgoLabel(p.updatedDays) + ' by ' + esc(memberName(p.updatedBy)) + '</span></button>').join('') + '</div>'
+            : '<div class="r4-citylist-empty">No prompts in ' + esc(c.name) + '. A service that processes something from ' + esc(c.name) + ' without prompts of its own records an error.</div>') +
+          '</div>';
+      }).join('');
       renderNavCounts();
     }
-    function openPromptModal(code, key, selId) {
-      const list = promptsFor(code, key);
-      const sel = selId ? list.find(p => p.id === selId) : (list.find(p => p.status === 'draft') || list.find(p => p.status === 'active') || list[0] || null);
-      const analysis = PROMPT_ANALYSES.find(a => a.key === key);
-      const nextV = (list[0] ? list[0].version : 0) + 1;
-      const d = sel || { model: PROMPT_MODELS[0], text: '', icpMinScore: key === 'companies' ? 50 : undefined };
+    function promptToggle(code) {
+      promptOpen[code] = !promptOpen[code];
+      renderPrompts();
+      const head = document.querySelector('#promptTable [onclick="promptToggle(\'' + code + '\')"]');
+      if (head) head.focus({ preventScroll: true });
+    }
+    function openPromptModal(code, id) {
+      const p = id ? ENGINE_PROMPTS.find(x => x.id === id) : null;
+      const d = p || { serviceId: PROMPT_SERVICES[0].id, name: '', model: PROMPT_MODELS[0], text: '' };
       const body =
-        (list.length ? '<div class="form-label">Versions</div><div class="r4-versions">' + list.map(p =>
-          '<button type="button" class="r4-version' + (sel && p.id === sel.id ? ' is-on' : '') + '" onclick="openPromptModal(\'' + code + '\', \'' + key + '\', \'' + p.id + '\')">' +
-            '<b>v' + p.version + '</b>' + stateBadge(PROMPT_STATUS, p.status) + '<span class="r4-small r4-muted">' + esc(p.model) + ' · ' + daysAgoLabel(p.updatedDays) + ' by ' + esc(memberName(p.updatedBy)) + '</span></button>').join('') + '</div>' : '<p class="r4-blocksub">No prompt yet for this analysis in ' + esc(countryName(code)) + '.</p>') +
         '<div class="r4-grid2">' +
+          '<div class="form-group"><label class="form-label" for="prService">Service</label><select class="form-select" id="prService">' +
+            PROMPT_SERVICES.map(s => '<option value="' + s.id + '"' + (s.id === d.serviceId ? ' selected' : '') + '>' + esc(s.name) + '</option>').join('') + '</select></div>' +
           '<div class="form-group"><label class="form-label" for="prModel">Model</label><select class="form-select" id="prModel">' + PROMPT_MODELS.map(m => '<option' + (m === d.model ? ' selected' : '') + '>' + m + '</option>').join('') + '</select></div>' +
-          (key === 'companies' ? '<div class="form-group"><label class="form-label" for="prIcp">Minimum score to qualify</label><input type="number" min="0" max="100" class="form-input r4-num" id="prIcp" value="' + (d.icpMinScore != null ? d.icpMinScore : 50) + '"></div>' : '<div></div>') +
         '</div>' +
+        '<div class="form-group" style="margin-top: 12px;"><label class="form-label" for="prName">Name</label><input class="form-input" id="prName" maxlength="80" value="' + esc(d.name) + '" placeholder="e.g. ICP qualification"></div>' +
         '<div class="form-group" style="margin-top: 12px;"><label class="form-label" for="prText">Prompt</label><textarea class="form-textarea is-code" id="prText" rows="9">' + esc(d.text) + '</textarea></div>' +
-        '<p class="st-hint">' + (sel && sel.status === 'draft' ? 'Draft. Activating it keeps the current version as Previous.'
-          : sel && sel.status === 'active' ? 'Saving creates draft v' + nextV + '.'
-          : sel ? 'Previous version.' : 'Saved as a draft.') + '</p>' +
+        '<p class="st-hint">Each analysis service uses the prompts of its service for the country it is processing, and picks them by name.</p>' +
         '<div class="r4-err" id="cfgErr" style="display:none"></div>';
       const buttons = [];
-      if (sel && sel.status === 'draft') {
-        buttons.push({ label: 'Delete draft', kind: 'danger', left: true, action: () => deletePromptDraft(sel.id) },
-          { label: 'Save draft', action: () => savePromptDraft(code, key, sel.id) },
-          { label: 'Activate v' + sel.version, kind: 'primary', action: () => activatePrompt(code, key, sel.id) });
-      } else if (sel && sel.status === 'archived') {
-        buttons.push({ label: 'Cancel' }, { label: 'Save as draft v' + nextV, action: () => savePromptDraft(code, key, null) },
-          { label: 'Restore v' + sel.version, kind: 'primary', action: () => activatePrompt(code, key, sel.id) });
-      } else {
-        buttons.push({ label: 'Cancel' }, { label: 'Save as draft v' + nextV, kind: 'primary', action: () => savePromptDraft(code, key, null) });
-      }
-      openCfgModal(analysis.label + ' · ' + countryName(code), body, buttons, 720);
+      if (p) buttons.push({ label: 'Duplicate to…', left: true, action: () => openDuplicatePromptModal(p.id) });
+      buttons.push({ label: 'Cancel' }, { label: p ? 'Save' : 'Create', kind: 'primary', action: () => savePrompt(code, p ? p.id : null) });
+      openCfgModal((p ? 'Edit prompt' : 'New prompt') + ' · ' + countryName(code), body, buttons, 720);
     }
-    function promptForm(key) {
-      const icp = parseInt(val('prIcp'), 10);
-      const f = { model: val('prModel'), text: val('prText').trim() };
-      if (key === 'companies') f.icpMinScore = isNaN(icp) ? 50 : Math.max(0, Math.min(100, icp));
-      return f;
-    }
-    function savePromptDraft(code, key, draftId) {
-      const f = promptForm(key);
+    function savePrompt(code, id) {
+      const f = { serviceId: val('prService'), name: val('prName').trim().replace(/\s+/g, ' '), model: val('prModel'), text: val('prText').trim() };
+      if (!f.name) return modalErr('The name is required.');
       if (!f.text) return modalErr('The prompt text is required.');
-      let p;
-      if (draftId) { p = ENGINE_PROMPTS.find(x => x.id === draftId); Object.assign(p, f, { updatedDays: 0, updatedBy: user.id }); }
-      else {
-        const v = (promptsFor(code, key)[0] || { version: 0 }).version + 1;
-        // Un solo borrador por país y análisis: el nuevo reemplaza al anterior.
-        for (let i = ENGINE_PROMPTS.length - 1; i >= 0; i--) if (ENGINE_PROMPTS[i].country === code && ENGINE_PROMPTS[i].analysis === key && ENGINE_PROMPTS[i].status === 'draft') ENGINE_PROMPTS.splice(i, 1);
-        p = Object.assign({ id: 'prm-' + code.toLowerCase() + '-' + key + '-v' + v, country: code, analysis: key, version: v, status: 'draft', updatedDays: 0, updatedBy: user.id }, f);
-        ENGINE_PROMPTS.push(p);
-      }
-      savePrompts(); renderPrompts(); openPromptModal(code, key, p.id);
-      showToast('Draft v' + p.version + ' saved', 'success');
-    }
-    function activatePrompt(code, key, id) {
-      const p = ENGINE_PROMPTS.find(x => x.id === id); if (!p) return;
-      if (p.status === 'draft') { const f = promptForm(key); if (!f.text) return modalErr('The prompt text is required.'); Object.assign(p, f); }
-      promptsFor(code, key).forEach(x => { if (x.status === 'active') x.status = 'archived'; });
-      p.status = 'active'; p.updatedDays = 0; p.updatedBy = user.id;
-      savePrompts(); closeCfgModal(); renderPrompts(); renderGeo();
-      showToast('v' + p.version + ' active for ' + countryName(code), 'success');
-    }
-    function deletePromptDraft(id) {
-      const i = ENGINE_PROMPTS.findIndex(x => x.id === id); if (i < 0) return;
-      ENGINE_PROMPTS.splice(i, 1); savePrompts(); closeCfgModal(); renderPrompts();
-      showToast('Draft deleted', 'success');
-    }
-    function openCopyPromptsModal(to) {
-      const froms = ENGINE_COUNTRIES.filter(c => c.code !== to && countryPromptsComplete(c.code));
-      const body = '<p class="r4-blocksub">Creates the three prompts of ' + esc(countryName(to)) + ' as drafts.</p>' +
-        '<div class="form-group"><label class="form-label" for="cpFrom">Copy from</label><select class="form-select" id="cpFrom">' + froms.map(c => '<option value="' + c.code + '">' + esc(c.name) + '</option>').join('') + '</select></div>';
-      openCfgModal('Prompts for ' + countryName(to), body, [{ label: 'Cancel' }, { label: 'Create 3 drafts', kind: 'primary', action: () => copyPrompts(to) }], 520);
-    }
-    function copyPrompts(to) {
-      const from = engineCountry(val('cpFrom')), dest = engineCountry(to);
-      PROMPT_ANALYSES.forEach(a => {
-        const src = ENGINE_PROMPTS.find(p => p.country === from.code && p.analysis === a.key && p.status === 'active');
-        if (!src) return;
-        const text = src.text.split(from.name).join(dest.name).split(from.language).join(dest.language).split(from.currency).join(dest.currency);
-        const v = (promptsFor(to, a.key)[0] || { version: 0 }).version + 1;
-        const p = { id: 'prm-' + to.toLowerCase() + '-' + a.key + '-v' + v, country: to, analysis: a.key, model: src.model, version: v, status: 'draft', updatedDays: 0, updatedBy: user.id, text: text };
-        if (a.key === 'companies') p.icpMinScore = src.icpMinScore;
-        ENGINE_PROMPTS.push(p);
-      });
+      if (promptsOf(code, f.serviceId).some(x => x.id !== id && fold(x.name) === fold(f.name))) return modalErr(countryName(code) + ' already has a ' + promptService(f.serviceId).name + ' prompt with that name.');
+      if (id) Object.assign(ENGINE_PROMPTS.find(x => x.id === id), f, { updatedDays: 0, updatedBy: user.id });
+      else ENGINE_PROMPTS.push(Object.assign({ id: nextPromptId(code), country: code, updatedDays: 0, updatedBy: user.id }, f));
+      promptOpen[code] = true;
       savePrompts(); closeCfgModal(); renderPrompts();
-      showToast('3 drafts created for ' + dest.name, 'success');
+      showToast(f.name + (id ? ' saved' : ' created') + ' for ' + countryName(code), 'success');
+    }
+    function nextPromptId(code) {
+      const max = promptsOf(code).reduce((m, p) => Math.max(m, Number(String(p.id).split('-').pop()) || 0), 0);
+      return 'prm-' + code.toLowerCase() + '-' + (max + 1);
+    }
+    function openDuplicatePromptModal(id) {
+      const p = ENGINE_PROMPTS.find(x => x.id === id); if (!p) return;
+      const body = '<p class="r4-blocksub">Creates <strong>' + esc(p.name) + '</strong> (' + esc(promptService(p.serviceId).name) + ') in another country.</p>' +
+        '<div class="form-group"><label class="form-label" for="dpTo">Country</label><select class="form-select" id="dpTo">' +
+          ENGINE_COUNTRIES.filter(c => c.code !== p.country).map(c => '<option value="' + c.code + '">' + esc(c.name) + '</option>').join('') + '</select></div>' +
+        '<div class="r4-err" id="cfgErr" style="display:none"></div>';
+      openCfgModal('Duplicate prompt', body, [{ label: 'Cancel' }, { label: 'Duplicate', kind: 'primary', action: () => duplicatePrompt(id) }], 520);
+    }
+    function duplicatePrompt(id) {
+      const p = ENGINE_PROMPTS.find(x => x.id === id), from = engineCountry(p.country), to = engineCountry(val('dpTo'));
+      if (promptsOf(to.code, p.serviceId).some(x => fold(x.name) === fold(p.name))) return modalErr(to.name + ' already has a ' + promptService(p.serviceId).name + ' prompt named ' + p.name + '.');
+      const text = p.text.split(from.name).join(to.name).split(from.language).join(to.language).split(from.currency).join(to.currency);
+      ENGINE_PROMPTS.push({ id: nextPromptId(to.code), country: to.code, serviceId: p.serviceId, name: p.name, model: p.model, text: text, updatedDays: 0, updatedBy: user.id });
+      promptOpen[to.code] = true;
+      savePrompts(); closeCfgModal(); renderPrompts();
+      showToast(p.name + ' duplicated to ' + to.name, 'success');
     }
 
     /* ========================================================================
@@ -1680,7 +1638,7 @@
       set('navCountTerms', String(POSITIONS_CATALOG.length));
       set('navCountGeo', String(ENGINE_COUNTRIES.length));
       set('navCountRoles', String(DECISION_ROLES.length));
-      set('navCountPrompts', ENGINE_COUNTRIES.filter(c => countryPromptsComplete(c.code)).length + ' / ' + ENGINE_COUNTRIES.length);
+      set('navCountPrompts', String(ENGINE_PROMPTS.length));
       set('navCountOutreach', OUTREACH_SCHEDULES.filter(o => o.isActive).length + ' / ' + OUTREACH_SCHEDULES.length);
       if (scReady) set('navCountShowcase', showcase.filter(r => r.showcase).length + ' / ' + getScLimit());
     }
