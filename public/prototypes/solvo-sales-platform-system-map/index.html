@@ -382,7 +382,7 @@ const LANES_R = [
      what: "Un servicio más con el mismo contrato, para los países donde opera el portal.",
      rows: [["Busca por", "Términos + ciudad"], ["Países", "Colombia, México, Argentina, Perú y Guatemala, cada uno con su POC y su servicio"], ["Salida", "Listado en el formato de Computrabajo"]]},
   ]},
-  {mod: "Servicio", title: "Análisis de vacantes", srcs: ["ia"], trg: ["on", "on", "on", "on", "off"], nodes: [
+  {mod: "Servicio", title: "Análisis de vacantes", srcs: ["ia"], trg: ["on", "on", "on", "on", "off"], own: "Mismo servicio de IA; cambia el prompt", nodes: [
     {id: "r_analiza", t: "Analizar y normalizar", s: "Del listado de cada servicio a un formato único", tags: ["ia"], open: true,
      what: "La IA lee el listado de cualquier servicio de vacantes, en el formato que venga, y lo lleva a un formato único de vacante: puesto, empresa, ubicación (país, división y ciudad), modalidad y la posición del catálogo a la que corresponde. En el mismo paso decide si se puede cubrir con talento remoto; con TheirStack también hace falta, porque la marca de remoto no vino en ninguna vacante de la prueba. El prompt puede ser distinto en cada país.",
      rows: [["Entrada", "Listado de cualquier servicio de vacantes"], ["Salida", "Vacantes normalizadas, cada una viable o descartada, con su empresa"], ["Se configura", "Prompt y modelo por país, desde la plataforma"]]},
@@ -401,10 +401,10 @@ const LANES_R = [
      what: "Sumar un proveedor es sumar su servicio y habilitarlo en los triggers que lo usen. El análisis no cambia, porque la IA recibe los datos en el formato que vengan.",
      rows: []},
   ]},
-  {mod: "Servicio", title: "Análisis de empresas", srcs: ["ia"], trg: ["on", "off", "off", "opt", "on"], nodes: [
+  {mod: "Servicio", title: "Análisis de empresas", srcs: ["ia"], trg: ["on", "off", "off", "opt", "on"], own: "Mismo servicio de IA; cambia el prompt", nodes: [
     {id: "r_califica", t: "Normalizar y calificar", s: "Formato único de empresa y puntaje ICP", tags: ["ia"],
      what: "La IA recibe los datos de cualquier servicio de enriquecimiento y los lleva a un formato único de empresa, con su dominio. Verifica que la empresa enriquecida sea la que publicó la vacante antes de pasar a decisores. Excluye agencias de staffing, entidades de gobierno y empresas de más de 500 empleados; una empresa sin tamaño se califica con el resto de sus datos. Le asigna el puntaje de ajuste al ICP, de 0 a 100. El prompt es el de empresas de cada país.",
-     rows: [["Entrada", "Datos de empresa de Apollo, Bright Data o TheirStack"], ["Salida", "Empresa calificada, con dominio y el prompt que la produjo"], ["Se configura", "Prompt de empresas de cada país, con su ICP; exclusiones"]]},
+     rows: [["Entrada", "Datos de empresa de Apollo, Bright Data o TheirStack"], ["Salida", "Empresa calificada, con dominio y la versión del prompt que la produjo"], ["Se configura", "Prompt de empresas de cada país, con su ICP; exclusiones"]]},
     {id: "r_fin_emp", t: "Salida tras las empresas", s: "Triggers que no buscan decisores", tags: [],
      what: "Países de contratación termina aquí cuando usa los servicios de empresas: vacantes y empresas quedan en la plataforma, sin decisores ni contacto.",
      rows: []},
@@ -417,7 +417,7 @@ const LANES_R = [
      what: "Con el mismo contrato: recibe el dominio y devuelve personas. Se usa si Apollo no encuentra o si el análisis descarta a todos.",
      rows: []},
   ]},
-  {mod: "Servicio", title: "Análisis de decisores y contacto", srcs: ["ia", "apollo"], trg: ["on", "off", "off", "off", "on"], nodes: [
+  {mod: "Servicio", title: "Análisis de decisores y contacto", srcs: ["ia", "apollo"], trg: ["on", "off", "off", "off", "on"], own: "Mismo servicio de IA; cambia el prompt", nodes: [
     {id: "r_rol", t: "Analizar y seleccionar", s: "Rol, nivel, país y canal", tags: ["ia"],
      what: "La IA recibe las personas de cualquier servicio de decisores, en el formato que venga, las lleva a un formato único y asigna a cada una su rol y su nivel de decisión, según un catálogo editable. Descarta a quien no está en el país de la empresa. Por empresa, selecciona hasta 5 personas para correo y 2 para teléfono, con el nivel 1 primero. El prompt puede ser distinto en cada país.",
      rows: [["Entrada", "Personas por proveedor"], ["Se configura", "Prompt y modelo por país; catálogo de roles y niveles"]]},
@@ -514,17 +514,17 @@ const BANDS_R = [
     ["Trigger · ubicación", "Países, divisiones y ciudades", "Trigger, geografía"],
     ["Trigger · término", "Términos activos de cada país seleccionado", "Trigger, término"],
     ["Trigger · servicio", "Servicios de cada etapa y país, su orden y cuándo se pasa al siguiente", "Trigger, servicio"],
-    ["Prompt", "De un país y un análisis (vacantes, empresas o decisores), con su modelo y su texto, sin versiones. Un país puede tener varios del mismo análisis. El ICP de cada país va en el texto de su prompt de empresas, que lleva aparte el puntaje mínimo para calificar.", "País"],
+    ["Prompt", "De un país y un análisis (vacantes, empresas o decisores), con su modelo y su texto. Cada edición guarda una versión nueva; los análisis usan la última. Un país puede tener varios del mismo análisis. El ICP de cada país va en el texto de su prompt de empresas, que lleva aparte el puntaje mínimo para calificar.", "País"],
     ["Rol de decisor", "Rol, nivel de decisión, áreas, cargos con que se busca, si se le envía correo y si se le busca teléfono", "Decisores, posiciones (por sus áreas)"],
     ["Envío programado", "Días, filtro de leads (por ejemplo, país de la empresa y empresa calificada) y servicio de cold outreach", "Servicio, decisores"],
     ["Ejecución", "Cada vez que corre un trigger: inicio, fin y consumo", "Trigger, invocaciones"],
-    ["Invocación", "Servicio, parámetros, quién la pidió, resultado, costo y respuesta cruda", "Ejecución, servicio, entidades"],
+    ["Invocación", "Servicio, parámetros, quién la pidió, resultado, costo y respuesta cruda; en los análisis, modelo, versión de prompt y tokens de entrada y salida", "Ejecución, servicio, entidades"],
     ["Vacante", "Formato único, ubicación, posición, salario publicado con su moneda y periodo y salario anual en USD, seniority y modalidad si el aviso los trae. Una sola vacante aunque llegue por varios servicios", "Empresa, ciudad, fuentes"],
     ["Fuente de vacante", "Cada vez que un servicio trajo la vacante: servicio, término e invocación", "Vacante, término, invocación"],
     ["Empresa", "Formato único, dominio como llave y puntaje", "Identificadores, vacantes, decisores"],
     ["Identificador de empresa", "El identificador de la empresa en cada proveedor o portal. Mientras no tiene dominio, la empresa se reconoce por este; se fusiona cuando el enriquecimiento trae el dominio", "Empresa"],
     ["Decisor", "Formato único, rol, nivel, contacto y envíos recibidos", "Empresa, envío programado"],
-    ["Historial de estado", "Estado anterior y nuevo, servicio, trigger, prompt y fecha", "Vacante, empresa, decisor"],
+    ["Historial de estado", "Estado anterior y nuevo, servicio, trigger, versión de prompt y fecha", "Vacante, empresa, decisor"],
   ]},
   {title: "Servicios: qué reciben y qué entregan", sub: "Ningún servicio invoca a otro ni sabe quién lo llamó: se invoca a demanda o por webhook y responde igual. Qué servicios se usan en cada etapa, y en qué orden, lo dice la configuración del trigger. Por eso cada uno escala por separado y se puede cambiar por dentro sin tocar los demás.", kind: "pair", labels: ["Entrada", "Salida"], cards: [
     ["Vacantes · Indeed (Oxylabs)", "Términos + ciudad, con su país y división; o una empresa. En ambos casos, la ventana de publicación.", "Listado en el formato de Indeed."],
