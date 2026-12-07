@@ -1460,7 +1460,7 @@
     /* ========================================================================
        PROMPTS BY COUNTRY — desplegable por país con sus prompts
        Cada prompt es de un país y de un servicio de análisis; un país puede tener
-       varios del mismo servicio. Sin versiones: se crean, se editan y se duplican.
+       varios del mismo servicio. Sin versiones: se crean, se editan, se copian y se borran.
        ======================================================================== */
     const PROMPT_MODELS = ['gpt-4.1-mini', 'gpt-4.1', 'gpt-4o-mini'];
     const promptService = id => (PROMPT_SERVICES.find(s => s.id === id) || { name: id });
@@ -1477,10 +1477,11 @@
         if (!open) return '<div class="r4-citylist-group">' + head + '</div>';
         return '<div class="r4-citylist-group">' + head +
           (list.length ? '<div class="r4-promptlist">' + list.map(p =>
-            '<button type="button" class="r4-promptrow" onclick="openPromptModal(\'' + c.code + '\', \'' + p.id + '\')">' +
+            '<div class="r4-promptrow"><button type="button" class="r4-promptmain" onclick="openPromptModal(\'' + c.code + '\', \'' + p.id + '\')">' +
               '<span class="r4-promptname">' + esc(p.name) + '</span>' +
               '<span class="r4-chip is-plain">' + esc(promptService(p.serviceId).name) + '</span>' +
-              '<span class="r4-cellsub">' + esc(p.model) + ' · updated ' + daysAgoLabel(p.updatedDays) + ' by ' + esc(memberName(p.updatedBy)) + '</span></button>').join('') + '</div>'
+              '<span class="r4-cellsub">' + esc(p.model) + ' · updated ' + daysAgoLabel(p.updatedDays) + ' by ' + esc(memberName(p.updatedBy)) + '</span></button>' +
+              '<button type="button" class="r4-linkbtn" title="Copy the prompt text" onclick="copyPrompt(\'' + p.id + '\')">Copy</button></div>').join('') + '</div>'
             : '<div class="r4-citylist-empty">No prompts in ' + esc(c.name) + '. A service that processes something from ' + esc(c.name) + ' without prompts of its own records an error.</div>') +
           '</div>';
       }).join('');
@@ -1502,11 +1503,11 @@
           '<div class="form-group"><label class="form-label" for="prModel">Model</label><select class="form-select" id="prModel">' + PROMPT_MODELS.map(m => '<option' + (m === d.model ? ' selected' : '') + '>' + m + '</option>').join('') + '</select></div>' +
         '</div>' +
         '<div class="form-group" style="margin-top: 12px;"><label class="form-label" for="prName">Name</label><input class="form-input" id="prName" maxlength="80" value="' + esc(d.name) + '" placeholder="e.g. ICP qualification"></div>' +
-        '<div class="form-group" style="margin-top: 12px;"><label class="form-label" for="prText">Prompt</label><textarea class="form-textarea is-code" id="prText" rows="9">' + esc(d.text) + '</textarea></div>' +
+        '<div class="form-group" style="margin-top: 12px;"><div class="r4-labelrow"><label class="form-label" for="prText">Prompt</label><button type="button" class="r4-linkbtn" onclick="copyPrompt(null, val(\'prText\'))">Copy</button></div><textarea class="form-textarea is-code" id="prText" rows="9">' + esc(d.text) + '</textarea></div>' +
         '<p class="st-hint">Each analysis service uses the prompts of its service for the country it is processing, and picks them by name.</p>' +
         '<div class="r4-err" id="cfgErr" style="display:none"></div>';
       const buttons = [];
-      if (p) buttons.push({ label: 'Duplicate to…', left: true, action: () => openDuplicatePromptModal(p.id) });
+      if (p) buttons.push({ label: 'Delete', kind: 'danger', left: true, action: () => deletePrompt(p.id) });
       buttons.push({ label: 'Cancel' }, { label: p ? 'Save' : 'Create', kind: 'primary', action: () => savePrompt(code, p ? p.id : null) });
       openCfgModal((p ? 'Edit prompt' : 'New prompt') + ' · ' + countryName(code), body, buttons, 720);
     }
@@ -1525,22 +1526,31 @@
       const max = promptsOf(code).reduce((m, p) => Math.max(m, Number(String(p.id).split('-').pop()) || 0), 0);
       return 'prm-' + code.toLowerCase() + '-' + (max + 1);
     }
-    function openDuplicatePromptModal(id) {
-      const p = ENGINE_PROMPTS.find(x => x.id === id); if (!p) return;
-      const body = '<p class="r4-blocksub">Creates <strong>' + esc(p.name) + '</strong> (' + esc(promptService(p.serviceId).name) + ') in another country.</p>' +
-        '<div class="form-group"><label class="form-label" for="dpTo">Country</label><select class="form-select" id="dpTo">' +
-          ENGINE_COUNTRIES.filter(c => c.code !== p.country).map(c => '<option value="' + c.code + '">' + esc(c.name) + '</option>').join('') + '</select></div>' +
-        '<div class="r4-err" id="cfgErr" style="display:none"></div>';
-      openCfgModal('Duplicate prompt', body, [{ label: 'Cancel' }, { label: 'Duplicate', kind: 'primary', action: () => duplicatePrompt(id) }], 520);
+    function copyPrompt(id, text) {
+      const p = id ? ENGINE_PROMPTS.find(x => x.id === id) : null;
+      const t = p ? p.text : text;
+      if (!t) return showToast('The prompt is empty.', 'error');
+      const done = () => showToast((p ? p.name : 'Prompt') + ' copied to the clipboard', 'success');
+      if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t).then(done, () => fallbackCopy(t, done));
+      else fallbackCopy(t, done);
     }
-    function duplicatePrompt(id) {
-      const p = ENGINE_PROMPTS.find(x => x.id === id), from = engineCountry(p.country), to = engineCountry(val('dpTo'));
-      if (promptsOf(to.code, p.serviceId).some(x => fold(x.name) === fold(p.name))) return modalErr(to.name + ' already has a ' + promptService(p.serviceId).name + ' prompt named ' + p.name + '.');
-      const text = p.text.split(from.name).join(to.name).split(from.language).join(to.language).split(from.currency).join(to.currency);
-      ENGINE_PROMPTS.push({ id: nextPromptId(to.code), country: to.code, serviceId: p.serviceId, name: p.name, model: p.model, text: text, updatedDays: 0, updatedBy: user.id });
-      promptOpen[to.code] = true;
-      savePrompts(); closeCfgModal(); renderPrompts();
-      showToast(p.name + ' duplicated to ' + to.name, 'success');
+    function fallbackCopy(t, done) {
+      const ta = document.createElement('textarea'); ta.value = t; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); done(); } catch (e) { showToast('Could not copy the prompt.', 'error'); }
+      ta.remove();
+    }
+    function deletePrompt(id) {
+      const p = ENGINE_PROMPTS.find(x => x.id === id); if (!p) return;
+      const c = countryName(p.country), svc = promptService(p.serviceId).name;
+      const left = promptsOf(p.country, p.serviceId).length - 1;
+      closeCfgModal();
+      openConfirmPopup({ title: 'Delete prompt', message: left ? svc + ' keeps ' + plural(left, 'prompt') + ' in ' + c + '.' : c + ' is left without ' + svc + ' prompts: that service records an error when it processes something from ' + c + '.', highlight: p.name, confirmLabel: 'Delete', danger: true,
+        onConfirm: () => {
+          ENGINE_PROMPTS.splice(ENGINE_PROMPTS.indexOf(p), 1);
+          savePrompts(); renderPrompts();
+          showToast(p.name + ' deleted from ' + c, 'success');
+        } });
     }
 
     /* ========================================================================

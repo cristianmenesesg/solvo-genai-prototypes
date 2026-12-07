@@ -343,17 +343,20 @@ button.r4-citylist-item:focus-visible { outline: none; box-shadow: var(--focus-r
 /* ---- Prompts por país ------------------------------------------------------ */
 .r4-promptlist { display: flex; flex-direction: column; }
 .r4-promptrow {
-  display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap;
-  width: 100%; padding: var(--space-2) var(--space-3);
-  border: 0; border-bottom: 1px solid var(--border-default);
-  background: transparent; text-align: left; cursor: pointer;
-  font-family: var(--font-body); font-size: var(--text-sm); color: var(--text-primary);
+  display: flex; align-items: center; gap: var(--space-2);
+  padding-right: var(--space-3); border-bottom: 1px solid var(--border-default);
 }
 .r4-promptrow:last-child { border-bottom: 0; }
 .r4-promptrow:hover { background: var(--bg-hover); }
-.r4-promptrow:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.r4-promptmain {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap;
+  padding: var(--space-2) var(--space-3); border: 0; background: transparent; text-align: left; cursor: pointer;
+  font-family: var(--font-body); font-size: var(--text-sm); color: var(--text-primary);
+}
+.r4-promptmain:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .r4-promptname { color: var(--text-strong); font-weight: var(--font-semibold); }
-.r4-promptrow .r4-cellsub { margin-left: auto; }
+.r4-promptmain .r4-cellsub { margin-left: auto; }
+.r4-labelrow { display: flex; align-items: baseline; justify-content: space-between; }
 
 /* ---- Cola de revisión de ubicaciones --------------------------------------- */
 .r4-review { display: flex; flex-direction: column; }
