@@ -257,9 +257,9 @@
     // Copia local de la asignación: el popup la escribe acá. El tercer puesto arranca con el
     // coordinador o supervisor a cargo de la empresa.
     let vacData = {
-      comercialId: vacancy.comercialId, comercialType: vacancy.comercialType,
+      comercialIds: salesRepIdsOf(vacancy), comercialType: vacancy.comercialType,
       sdrId: vacancy.sdrId, sdrType: vacancy.sdrType,
-      coordinatorId: company ? company.coordinatorId : null
+      coordinatorIds: coordinatorIdsOf(company)
     };
 
     const STATUS_LABELS = { detected: 'Detected', contacted: 'Contacted', proposal: 'Proposal', won: 'Won', lost: 'Lost' };
@@ -671,9 +671,9 @@
     /* ---- Asignación ------------------------------------------------------------ */
     function renderAssignment() {
       renderAssignmentSection('assignmentSection', {
-        comercialId: vacData.comercialId,
+        comercialIds: vacData.comercialIds,
         sdrId: vacData.sdrId,
-        coordinatorId: vacData.coordinatorId,
+        coordinatorIds: vacData.coordinatorIds,
         comercialType: vacData.comercialType,
         sdrType: vacData.sdrType,
         companyName: company ? company.name : null,
@@ -682,26 +682,28 @@
         onManage: function () {
           openAssignmentPopup({
             title: vacancy.title,
-            currentComercialId: vacData.comercialId,
+            currentComercialIds: vacData.comercialIds,
             currentSdrId: vacData.sdrId,
-            currentCoordinatorId: vacData.coordinatorId,
+            currentCoordinatorIds: vacData.coordinatorIds,
             comercialType: vacData.comercialType,
             sdrType: vacData.sdrType,
             showInheritance: true,
-            inheritedComercialId: company ? company.comercialId : null,
+            inheritedComercialIds: salesRepIdsOf(company),
             inheritedSdrId: company ? company.sdrId : null,
             // Lo que coincide con la empresa queda heredado y lo distinto, directo. Dejar un
             // puesto sin asignar lo deja directo en nulo: reasignar la empresa no lo vuelve a llenar.
-            onSave: function (newComercialId, newSdrId) {
-              if (newComercialId !== vacData.comercialId) {
-                vacData.comercialId = newComercialId;
-                vacData.comercialType = (company && newComercialId === company.comercialId) ? 'inherited' : 'direct';
+            onSave: function (newComercialIds, newSdrId, newCoordinatorIds) {
+              if (!sameIds(newComercialIds, vacData.comercialIds)) {
+                vacData.comercialIds = newComercialIds;
+                vacData.comercialType = (company && sameIds(newComercialIds, salesRepIdsOf(company))) ? 'inherited' : 'direct';
+                setSalesReps(vacancy, newComercialIds);
+                vacancy.comercialType = vacData.comercialType;
               }
               if (newSdrId !== vacData.sdrId) {
                 vacData.sdrId = newSdrId;
                 vacData.sdrType = (company && newSdrId === company.sdrId) ? 'inherited' : 'direct';
               }
-              vacData.coordinatorId = coordinatorSlotOnSave(vacData.coordinatorId);
+              vacData.coordinatorIds = newCoordinatorIds;
               renderAssignment();
             }
           });

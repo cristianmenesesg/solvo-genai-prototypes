@@ -553,7 +553,7 @@
             getActiveCommercials().map(function (m) { return { value: m.id, label: m.name, note: m.email }; }));
         },
         chip: function (v) { return 'Sales Rep: ' + v.length; },
-        test: function (vac, v) { return v.indexOf(vac.comercialId || 'unassigned') !== -1; }
+        test: function (vac, v) { var ids = salesRepIdsOf(vac); return ids.length ? ids.some(function (id) { return v.indexOf(id) !== -1; }) : v.indexOf('unassigned') !== -1; }
       },
       {
         key: 'sdr', group: 'Assignment', label: 'SDR', type: 'search', def: [],

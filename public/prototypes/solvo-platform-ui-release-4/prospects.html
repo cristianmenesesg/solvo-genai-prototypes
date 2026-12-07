@@ -544,7 +544,7 @@
             getActiveCommercials().map(function (m) { return { value: m.id, label: m.name, note: m.email }; }));
         },
         chip: function (v) { return 'Sales Rep: ' + v.length; },
-        test: function (c, v) { return v.indexOf(c.comercialId || 'unassigned') !== -1; }
+        test: function (c, v) { var ids = salesRepIdsOf(c); return ids.length ? ids.some(function (id) { return v.indexOf(id) !== -1; }) : v.indexOf('unassigned') !== -1; }
       },
       {
         key: 'sdr', group: 'Assignment', label: 'SDR', type: 'search', def: [],
@@ -727,7 +727,7 @@
 
       const owner = canViewAll()
         ? '<div class="pr-owner"><span class="pr-ownerkey">Sales Rep</span>' +
-            (c.comercialId ? esc((getMemberById(c.comercialId) || {}).shortName) : '<em>Unassigned</em>') + '</div>' +
+            (salesRepIdsOf(c).length ? esc(salesRepIdsOf(c).map(function (id) { return (getMemberById(id) || {}).shortName; }).join(', ')) : '<em>Unassigned</em>') + '</div>' +
           '<div class="pr-owner"><span class="pr-ownerkey">SDR</span>' +
             (c.sdrId ? esc((getMemberById(c.sdrId) || {}).shortName) : '<em>Unassigned</em>') + '</div>'
         : '';

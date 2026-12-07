@@ -269,7 +269,7 @@ const MOCK_COMPANIES = [
   { id: 'comp-003', name: 'FinServe Partners', industry: 'financial services', industryCode: 'financial_services', location: 'Chicago, IL', website: 'https://finserve.com', linkedinId: 'finserve-partners', indeedId: null, sizeEmployees: 320, lastContactedAt: null, researchedAt: '2026-02-02', salesPitch: 'Mid-market advisory firm scaling its back office; open to nearshore analysts.', pipelineStage: 'engaged', type: 'prospect', remoteViable: true, comercialId: 'uuid-staff-002', sdrId: 'uuid-staff-006', coordinatorId: 'uuid-staff-004', contactsCount: 1 },
   { id: 'comp-004', name: 'DataStream Analytics', industry: 'Computer Software', industryCode: 'technology_software', location: 'Austin, TX', website: 'https://datastream.io', linkedinId: 'datastream-analytics', indeedId: 'datastream-analytics', sizeEmployees: 85, lastContactedAt: null, researchedAt: '2026-03-18', salesPitch: 'Series A startup hiring fast with no internal recruiting team.', pipelineStage: 'lead', type: 'prospect', remoteViable: true, comercialId: null, sdrId: 'uuid-staff-006', coordinatorId: null, contactsCount: 1 },
   { id: 'comp-005', name: 'Meridian Logistics', industry: 'Transportation/Trucking/Railroad', industryCode: 'logistics_transportation', location: 'Dallas, TX', website: 'https://meridianlog.com', linkedinId: null, indeedId: null, sizeEmployees: 460, lastContactedAt: null, researchedAt: '2026-02-27', salesPitch: 'Regional carrier with heavy back-office load in dispatch and billing.', pipelineStage: 'initial appointment held', type: 'prospect', remoteViable: false, comercialId: 'uuid-staff-003', sdrId: null, coordinatorId: 'uuid-staff-004', contactsCount: 1 },
-  { id: 'comp-006', name: 'NovaTech Industries', industry: 'Industrial Automation', industryCode: 'manufacturing', location: 'Seattle, WA', website: 'https://novatech.com', linkedinId: 'novatech-industries', indeedId: 'novatech-industries', sizeEmployees: 2100, lastContactedAt: null, researchedAt: '2026-01-29', salesPitch: 'Established client expanding shared services; recurring bilingual support demand.', pipelineStage: 'client', type: 'client', remoteViable: true, comercialId: 'uuid-staff-002', sdrId: 'uuid-staff-007', coordinatorId: 'uuid-staff-008', contactsCount: 2 },
+  { id: 'comp-006', name: 'NovaTech Industries', industry: 'Industrial Automation', industryCode: 'manufacturing', location: 'Seattle, WA', website: 'https://novatech.com', linkedinId: 'novatech-industries', indeedId: 'novatech-industries', sizeEmployees: 2100, lastContactedAt: null, researchedAt: '2026-01-29', salesPitch: 'Established client expanding shared services; recurring bilingual support demand.', pipelineStage: 'client', type: 'client', remoteViable: true, comercialId: 'uuid-staff-002', comercialIds: ['uuid-staff-002', 'uuid-staff-001'], sdrId: 'uuid-staff-007', coordinatorId: 'uuid-staff-008', coordinatorIds: ['uuid-staff-008', 'uuid-staff-004'], contactsCount: 2 },
   { id: 'comp-007', name: 'Summit Education', industry: 'education management', industryCode: 'education', location: 'Boston, MA', website: 'https://summitedu.org', linkedinId: 'summit-education', indeedId: null, sizeEmployees: 140, lastContactedAt: null, researchedAt: '2026-03-05', salesPitch: 'Charter network with seasonal admissions and enrollment support peaks.', pipelineStage: 'lead', type: 'prospect', remoteViable: true, comercialId: null, sdrId: null, coordinatorId: null, contactsCount: 0 },
   // El slug de LinkedIn viene guardado como dirección completa: el archivo exportado la entrega tal cual.
   { id: 'comp-008', name: 'Apex Retail Group', industry: 'Retail', industryCode: 'retail_ecommerce', location: 'Los Angeles, CA', website: 'https://apexretail.com', linkedinId: 'https://www.linkedin.com/company/apex-retail-group', indeedId: null, sizeEmployees: 5400, lastContactedAt: null, researchedAt: '2026-02-14', salesPitch: 'National retailer with high-volume seasonal hiring in customer care.', pipelineStage: 'prospecting', type: 'prospect', remoteViable: true, comercialId: 'uuid-staff-003', sdrId: 'uuid-staff-011', coordinatorId: 'uuid-staff-009', contactsCount: 0 },
@@ -491,11 +491,28 @@ function canDeleteCompany() {
   return role === 'coordinador' || role === 'supervisor' || role === 'administrador';
 }
 
-// El puesto de coordinador o supervisor a cargo lo toma el Coordinator o el Supervisor que guarda
-// la asignación; si guarda el Administrator, queda como estaba (HUSPL-1.3 / HUSPL-1.4).
-function coordinatorSlotOnSave(currentId) {
+// Una empresa o vacante puede tener varios Sales Rep y varios coordinadores o supervisores a
+// cargo; el SDR sigue siendo uno (HUSPL-2.9). comercialIds / coordinatorIds son las listas, y
+// comercialId / coordinatorId quedan en el primero de cada una para lo que lee un solo nombre.
+function salesRepIdsOf(rec) {
+  if (!rec) return [];
+  return rec.comercialIds ? rec.comercialIds.slice() : (rec.comercialId ? [rec.comercialId] : []);
+}
+function coordinatorIdsOf(rec) {
+  if (!rec) return [];
+  return rec.coordinatorIds ? rec.coordinatorIds.slice() : (rec.coordinatorId ? [rec.coordinatorId] : []);
+}
+function setSalesReps(rec, ids) { rec.comercialIds = ids.slice(); rec.comercialId = ids[0] || null; }
+function setCoordinators(rec, ids) { rec.coordinatorIds = ids.slice(); rec.coordinatorId = ids[0] || null; }
+function sameIds(a, b) { return a.slice().sort().join('|') === b.slice().sort().join('|'); }
+
+// Al guardar la asignación, el Coordinator o el Supervisor que guarda se suma a los coordinadores
+// a cargo, sin quitar a los demás. Si guarda el Administrator, la lista queda como la dejó (HUSPL-2.9).
+function coordinatorsOnSave(ids) {
   const user = getCurrentUser();
-  return user && (user.role === 'coordinador' || user.role === 'supervisor') ? user.id : currentId;
+  const out = (ids || []).slice();
+  if (user && (user.role === 'coordinador' || user.role === 'supervisor') && out.indexOf(user.id) === -1) out.push(user.id);
+  return out;
 }
 
 // Una empresa creada con «New company» queda asignada a quien la crea, en el puesto de su rol.
@@ -515,7 +532,7 @@ function creatorAssignment() {
 function isAssignedToOther(company) {
   const user = getCurrentUser();
   if (!user || !company) return false;
-  if (user.role === 'comercial') return !!company.comercialId && company.comercialId !== user.id;
+  if (user.role === 'comercial') { const ids = salesRepIdsOf(company); return ids.length > 0 && ids.indexOf(user.id) === -1; }
   if (user.role === 'sdr') return !!company.sdrId && company.sdrId !== user.id;
   return false;
 }
@@ -571,6 +588,8 @@ function staffEmail(id) {
   const member = id ? getMemberById(id) : null;
   return member ? member.email : '';
 }
+// Varios asignados en un mismo puesto van en la misma celda, separados por «; ».
+function staffEmails(ids) { return (ids || []).map(staffEmail).filter(Boolean).join('; '); }
 
 // === ENLACES CORPORATIVOS ===
 // company.linkedin_id y company.indeed_id guardan el slug, no la dirección: el flujo de investigación
@@ -637,7 +656,7 @@ function getVisibleCompanies() {
   const user = getCurrentUser();
   if (!user) return [];
   if (canViewAll()) return MOCK_COMPANIES;
-  if (user.role === 'comercial') return MOCK_COMPANIES.filter(c => c.comercialId === user.id);
+  if (user.role === 'comercial') return MOCK_COMPANIES.filter(c => salesRepIdsOf(c).indexOf(user.id) !== -1);
   if (user.role === 'sdr') return MOCK_COMPANIES.filter(c => c.sdrId === user.id);
   return [];
 }
@@ -647,7 +666,7 @@ function getVisibleVacancies() {
   const user = getCurrentUser();
   if (!user) return [];
   if (canViewAll()) return MOCK_VACANCIES;
-  if (user.role === 'comercial') return MOCK_VACANCIES.filter(v => v.comercialId === user.id);
+  if (user.role === 'comercial') return MOCK_VACANCIES.filter(v => salesRepIdsOf(v).indexOf(user.id) !== -1);
   if (user.role === 'sdr') return MOCK_VACANCIES.filter(v => v.sdrId === user.id);
   return [];
 }
@@ -1100,35 +1119,34 @@ function requireAdmin() {
 }
 
 // === UNIFIED ASSIGNMENT POPUP ===
-// Opens a popup to manage Comercial + SDR assignment for an entity
+// «Manage»: Sales Rep y coordinadores admiten varias personas; el SDR, una (HUSPL-2.9).
 
 function openAssignmentPopup(options) {
   const {
     title = 'Assignment',
-    currentComercialId = null,
+    currentComercialIds = [],
     currentSdrId = null,
-    currentCoordinatorId = null,
+    currentCoordinatorIds = [],
     // For vacancies: inheritance info
     comercialType = null,  // 'inherited' | 'direct' | null
     sdrType = null,
-    inheritedComercialId = null, // from parent company
+    inheritedComercialIds = [], // from parent company
     inheritedSdrId = null,
     showInheritance = false,
     onSave = () => {}
   } = options;
 
-  let selectedComercialId = currentComercialId;
+  let selectedComercialIds = currentComercialIds.slice();
   let selectedSdrId = currentSdrId;
-  let comercialChanged = false;
-  let sdrChanged = false;
+  let selectedCoordinatorIds = currentCoordinatorIds.slice();
 
   const comerciales = getActiveCommercials();
   const sdrs = getActiveSDRs();
-  const currentComercial = currentComercialId ? getMemberById(currentComercialId) : null;
+  const coordinators = getActiveByRole('coordinador').concat(getActiveByRole('supervisor'));
   const currentSdr = currentSdrId ? getMemberById(currentSdrId) : null;
-  const coordinator = currentCoordinatorId ? getMemberById(currentCoordinatorId) : null;
+  const user = getCurrentUser();
+  const joinsOnSave = user && (user.role === 'coordinador' || user.role === 'supervisor');
 
-  // Build popup HTML
   const overlay = document.createElement('div');
   overlay.className = 'assign-popup-overlay';
   overlay.onclick = (e) => { if (e.target === overlay) closePopup(); };
@@ -1136,7 +1154,7 @@ function openAssignmentPopup(options) {
   const comercialTypeLabel = comercialType === 'inherited' ? '<span class="assign-popup-type">inherited</span>' : comercialType === 'direct' ? '<span class="assign-popup-type"><span class="badge-direct">direct</span></span>' : '';
   const sdrTypeLabel = sdrType === 'inherited' ? '<span class="assign-popup-type">inherited</span>' : sdrType === 'direct' ? '<span class="assign-popup-type"><span class="badge-direct">direct</span></span>' : '';
 
-  const canRestoreComercial = showInheritance && comercialType === 'direct' && inheritedComercialId;
+  const canRestoreComercial = showInheritance && comercialType === 'direct' && inheritedComercialIds.length;
   const canRestoreSdr = showInheritance && sdrType === 'direct' && inheritedSdrId;
 
   overlay.innerHTML = `
@@ -1147,10 +1165,10 @@ function openAssignmentPopup(options) {
       </div>
       <div class="assign-popup-body">
         <div class="assign-popup-row">
-          <div class="assign-popup-label">Sales Rep ${comercialTypeLabel}</div>
+          <div class="assign-popup-label">Sales Reps ${comercialTypeLabel}</div>
+          <div class="assign-popup-chips" id="popup-comercial-chips"></div>
           <div class="assign-popup-field">
             <div id="popup-comercial-search" style="flex:1; position:relative;"></div>
-            <button class="btn-clear" id="popup-comercial-clear" title="Remove assignment" ${!currentComercialId ? 'style="display:none"' : ''}>&times;</button>
             ${canRestoreComercial ? '<button class="btn-restore" id="popup-comercial-restore">Restore inheritance</button>' : ''}
           </div>
           <div class="assign-popup-note" id="popup-comercial-note" style="display:none;"></div>
@@ -1164,10 +1182,14 @@ function openAssignmentPopup(options) {
           </div>
           <div class="assign-popup-note" id="popup-sdr-note" style="display:none;"></div>
         </div>
-        ${coordinator ? `<div class="assign-popup-row" style="opacity:0.6">
-          <div class="assign-popup-label">Coordinator/Supervisor</div>
-          <div style="font-size:14px; color:var(--text-primary); padding:6px 0;">${coordinator.name} <span style="font-size:12px; color:var(--text-muted);">(auto-assigned)</span></div>
-        </div>` : ''}
+        <div class="assign-popup-row">
+          <div class="assign-popup-label">Coordinators / Supervisors</div>
+          <div class="assign-popup-chips" id="popup-coordinator-chips"></div>
+          <div class="assign-popup-field">
+            <div id="popup-coordinator-search" style="flex:1; position:relative;"></div>
+          </div>
+          <div class="assign-popup-note" id="popup-coordinator-note" style="display:none;"></div>
+        </div>
       </div>
       <div class="assign-popup-footer">
         <button class="btn btn-ghost btn-sm" onclick="this.closest('.assign-popup-overlay').remove()">Cancel</button>
@@ -1177,24 +1199,26 @@ function openAssignmentPopup(options) {
 
   document.body.appendChild(overlay);
 
-  // Render searchboxes
-  function renderSearchbox(containerId, items, currentId, onChange) {
+  // Buscador de personas. En un puesto de una persona, elegir reemplaza; en uno de varias,
+  // elegir suma y el buscador se vacía (las ya elegidas no se ofrecen).
+  function renderSearchbox(containerId, getItems, currentId, onChange, multi) {
     const container = document.getElementById(containerId);
     if (!container) return;
-    const current = currentId ? items.find(i => i.id === currentId) : null;
+    const items = getItems();
+    const current = !multi && currentId ? items.find(i => i.id === currentId) : null;
     container.innerHTML = `
-      <input type="text" class="form-input" id="${containerId}-input" role="combobox" aria-autocomplete="list" aria-controls="${containerId}-results" placeholder="Search…" value="${current ? current.name : ''}" autocomplete="off" style="font-size:14px;" />
+      <input type="text" class="form-input" id="${containerId}-input" role="combobox" aria-autocomplete="list" aria-controls="${containerId}-results" placeholder="${multi ? 'Add a person…' : 'Search…'}" value="${current ? current.name : ''}" autocomplete="off" style="font-size:14px;" />
       <div id="${containerId}-results" role="listbox" style="display:none; position:absolute; top:100%; left:0; right:0; z-index:100; max-height:200px; overflow-y:auto; background:var(--bg-surface-raised); border:1px solid var(--border-color); border-radius:var(--radius-input); margin-top:4px; box-shadow:var(--shadow-lg);"></div>`;
     const input = document.getElementById(`${containerId}-input`);
     const results = document.getElementById(`${containerId}-results`);
-    let isOpen = false;
 
     function render(filter) {
       const q = (filter || '').toLowerCase();
-      const filtered = q ? items.filter(i => i.name.toLowerCase().includes(q) || i.email.toLowerCase().includes(q)) : items;
+      const pool = getItems();
+      const filtered = q ? pool.filter(i => i.name.toLowerCase().includes(q) || i.email.toLowerCase().includes(q)) : pool;
       let html = '';
-      if (!filtered.length && q) {
-        html = '<div style="padding:8px 12px; color:var(--text-muted); font-size:13px;">No matches</div>';
+      if (!filtered.length) {
+        html = '<div style="padding:8px 12px; color:var(--text-muted); font-size:13px;">' + (q ? 'No matches' : 'Everyone is already assigned') + '</div>';
       } else {
         filtered.forEach(i => {
           html += `<div class="searchbox-item" data-id="${i.id}" style="padding:8px 12px; cursor:pointer;">
@@ -1208,41 +1232,75 @@ function openAssignmentPopup(options) {
         el.onmouseenter = () => el.style.background = 'var(--bg-tertiary)';
         el.onmouseleave = () => el.style.background = '';
         el.onclick = () => {
-          const sel = items.find(i => i.id === el.dataset.id);
-          if (sel) { input.value = sel.name; onChange(sel.id); }
-          results.style.display = 'none'; isOpen = false;
+          const sel = pool.find(i => i.id === el.dataset.id);
+          if (sel) { input.value = multi ? '' : sel.name; onChange(sel.id); }
+          hide();
         };
       });
     }
 
-    // La lista flota sobre el popup (floatList): la del SDR, la última fila, ya no queda cortada por su borde.
-    const hide = () => { results.style.display = 'none'; isOpen = false; };
-    const show = () => { isOpen = true; results.style.display = 'block'; render(input.value); floatList(input, results, { close: hide }); };
+    // La lista flota sobre el popup (floatList): la de la última fila no queda cortada por su borde.
+    const hide = () => { results.style.display = 'none'; };
+    const show = () => { results.style.display = 'block'; render(input.value); floatList(input, results, { close: hide }); };
     input.onfocus = show;
     input.oninput = show;
     document.addEventListener('click', (e) => { if (!container.contains(e.target)) hide(); });
   }
 
-  const saveBtn = document.getElementById('popup-save-btn');
-  function checkChanges() {
-    const changed = selectedComercialId !== currentComercialId || selectedSdrId !== currentSdrId;
-    saveBtn.disabled = !changed;
+  // Personas elegidas en un puesto de varias: un chip por persona, con su «×».
+  function renderChips(chipsId, ids, onRemove) {
+    const box = document.getElementById(chipsId);
+    if (!box) return;
+    box.innerHTML = ids.length
+      ? ids.map(id => {
+          const m = getMemberById(id);
+          return `<span class="op-chip">${m ? m.name : id}<button type="button" class="op-chip-x" data-id="${id}" aria-label="Remove ${m ? m.name : ''}">&times;</button></span>`;
+        }).join('')
+      : '<span class="assign-name is-unassigned">Unassigned</span>';
+    box.querySelectorAll('.op-chip-x').forEach(btn => { btn.onclick = () => onRemove(btn.dataset.id); });
   }
 
-  renderSearchbox('popup-comercial-search', comerciales, currentComercialId, (id) => {
-    selectedComercialId = id;
-    const prev = currentComercial ? currentComercial.name : 'nobody';
-    const next = getMemberById(id);
-    const note = document.getElementById('popup-comercial-note');
-    if (currentComercialId && id !== currentComercialId) {
-      note.textContent = `Will reassign from ${prev} to ${next ? next.name : ''}`;
-      note.style.display = 'block';
-    } else { note.style.display = 'none'; }
-    document.getElementById('popup-comercial-clear').style.display = '';
-    checkChanges();
-  });
+  function removedNote(noteId, before, after) {
+    const note = document.getElementById(noteId);
+    const gone = before.filter(id => after.indexOf(id) === -1).map(id => (getMemberById(id) || {}).name).filter(Boolean);
+    if (gone.length) { note.textContent = 'Assignment of ' + gone.join(', ') + ' will be removed'; note.style.display = 'block'; }
+    else { note.style.display = 'none'; }
+  }
 
-  renderSearchbox('popup-sdr-search', sdrs, currentSdrId, (id) => {
+  const saveBtn = document.getElementById('popup-save-btn');
+  function checkChanges() {
+    saveBtn.disabled = sameIds(selectedComercialIds, currentComercialIds) && selectedSdrId === currentSdrId &&
+      sameIds(selectedCoordinatorIds, currentCoordinatorIds);
+  }
+
+  function refreshComercial() {
+    renderChips('popup-comercial-chips', selectedComercialIds, id => {
+      selectedComercialIds = selectedComercialIds.filter(x => x !== id); refreshComercial();
+    });
+    removedNote('popup-comercial-note', currentComercialIds, selectedComercialIds);
+    checkChanges();
+  }
+  function refreshCoordinators() {
+    renderChips('popup-coordinator-chips', selectedCoordinatorIds, id => {
+      selectedCoordinatorIds = selectedCoordinatorIds.filter(x => x !== id); refreshCoordinators();
+    });
+    removedNote('popup-coordinator-note', currentCoordinatorIds, selectedCoordinatorIds);
+    const note = document.getElementById('popup-coordinator-note');
+    if (joinsOnSave && selectedCoordinatorIds.indexOf(user.id) === -1) {
+      note.textContent = (note.style.display === 'block' ? note.textContent + '. ' : '') + 'You will be added when you save';
+      note.style.display = 'block';
+    }
+    checkChanges();
+  }
+
+  renderSearchbox('popup-comercial-search', () => comerciales.filter(m => selectedComercialIds.indexOf(m.id) === -1), null, (id) => {
+    selectedComercialIds = selectedComercialIds.concat([id]); refreshComercial();
+  }, true);
+  renderSearchbox('popup-coordinator-search', () => coordinators.filter(m => selectedCoordinatorIds.indexOf(m.id) === -1), null, (id) => {
+    selectedCoordinatorIds = selectedCoordinatorIds.concat([id]); refreshCoordinators();
+  }, true);
+
+  renderSearchbox('popup-sdr-search', () => sdrs, currentSdrId, (id) => {
     selectedSdrId = id;
     const prev = currentSdr ? currentSdr.name : 'nobody';
     const next = getMemberById(id);
@@ -1253,17 +1311,8 @@ function openAssignmentPopup(options) {
     } else { note.style.display = 'none'; }
     document.getElementById('popup-sdr-clear').style.display = '';
     checkChanges();
-  });
+  }, false);
 
-  // Clear buttons
-  document.getElementById('popup-comercial-clear').onclick = () => {
-    selectedComercialId = null;
-    document.getElementById('popup-comercial-search-input').value = '';
-    const note = document.getElementById('popup-comercial-note');
-    if (currentComercial) { note.textContent = `Assignment of ${currentComercial.name} will be removed`; note.style.display = 'block'; }
-    document.getElementById('popup-comercial-clear').style.display = 'none';
-    checkChanges();
-  };
   document.getElementById('popup-sdr-clear').onclick = () => {
     selectedSdrId = null;
     document.getElementById('popup-sdr-search-input').value = '';
@@ -1275,16 +1324,13 @@ function openAssignmentPopup(options) {
 
   // Restore heritage buttons (vacancies only)
   const restoreComBtn = document.getElementById('popup-comercial-restore');
-  if (restoreComBtn && inheritedComercialId) {
+  if (restoreComBtn) {
     restoreComBtn.onclick = () => {
-      selectedComercialId = inheritedComercialId;
-      const inherited = getMemberById(inheritedComercialId);
-      document.getElementById('popup-comercial-search-input').value = inherited ? inherited.name : '';
+      selectedComercialIds = inheritedComercialIds.slice();
+      refreshComercial();
       const note = document.getElementById('popup-comercial-note');
-      note.textContent = `Inheritance will be restored → ${inherited ? inherited.name : ''}`;
+      note.textContent = 'Inheritance will be restored → ' + inheritedComercialIds.map(id => (getMemberById(id) || {}).name).join(', ');
       note.style.display = 'block';
-      document.getElementById('popup-comercial-clear').style.display = '';
-      checkChanges();
     };
   }
   const restoreSdrBtn = document.getElementById('popup-sdr-restore');
@@ -1301,18 +1347,21 @@ function openAssignmentPopup(options) {
     };
   }
 
+  refreshComercial();
+  refreshCoordinators();
+
   // Save
   saveBtn.onclick = () => {
+    const names = ids => ids.map(id => (getMemberById(id) || {}).name).filter(Boolean).join(', ') || 'unassigned';
+    const finalCoordinators = coordinatorsOnSave(selectedCoordinatorIds);
     const changes = [];
-    if (selectedComercialId !== currentComercialId) {
-      const name = selectedComercialId ? getMemberById(selectedComercialId)?.name : null;
-      changes.push(name ? `Sales Rep: ${name}` : 'Sales Rep: unassigned');
-    }
+    if (!sameIds(selectedComercialIds, currentComercialIds)) changes.push('Sales Reps: ' + names(selectedComercialIds));
     if (selectedSdrId !== currentSdrId) {
       const name = selectedSdrId ? getMemberById(selectedSdrId)?.name : null;
       changes.push(name ? `SDR: ${name}` : 'SDR: unassigned');
     }
-    onSave(selectedComercialId, selectedSdrId);
+    if (!sameIds(finalCoordinators, currentCoordinatorIds)) changes.push('Coordinators: ' + names(finalCoordinators));
+    onSave(selectedComercialIds, selectedSdrId, finalCoordinators);
     overlay.remove();
     showToast(changes.join(' | '));
   };
@@ -1325,7 +1374,7 @@ function openAssignmentPopup(options) {
 
 function renderAssignmentSection(containerId, options) {
   const {
-    comercialId, sdrId, coordinatorId,
+    comercialIds = [], sdrId, coordinatorIds = [],
     comercialType, sdrType,
     companyName,               // empresa de la que hereda la vacante
     showInheritance = false,
@@ -1336,33 +1385,37 @@ function renderAssignmentSection(containerId, options) {
   const container = document.getElementById(containerId);
   if (!container) return;
 
-  const comercial = comercialId ? getMemberById(comercialId) : null;
+  const comerciales = comercialIds.map(getMemberById).filter(Boolean);
   const sdr = sdrId ? getMemberById(sdrId) : null;
-  const coordinator = coordinatorId ? getMemberById(coordinatorId) : null;
+  const coordinators = coordinatorIds.map(getMemberById).filter(Boolean);
 
-  // Una fila por puesto: etiqueta y persona. El origen de la asignación se dice al
-  // lado del nombre, no debajo, para que no parta el nombre en columnas angostas.
-  function slot(label, member, type, title) {
+  // Una fila por puesto: etiqueta y personas. El origen de la asignación se dice al
+  // lado de los nombres, no debajo, para que no parta el nombre en columnas angostas.
+  function slot(label, members, type, title) {
     let origin = '';
-    if (showInheritance && member && type === 'inherited') {
+    if (showInheritance && members.length && type === 'inherited') {
       origin = '<span class="assign-origin" title="Inherited from ' + (companyName || 'the company') +
         '. Reassigning the company changes it too.">Inherited</span>';
     } else if (showInheritance && type === 'direct') {
-      origin = '<span class="assign-origin is-direct" title="' + (member
+      origin = '<span class="assign-origin is-direct" title="' + (members.length
         ? 'Set on this record; it no longer follows the company.'
         : 'Left unassigned on this record; reassigning the company does not fill it.') + '">Direct</span>';
     }
     return '<div class="assign-slot"' + (title ? ' title="' + title + '"' : '') + '>' +
       '<dt>' + label + '</dt>' +
-      '<dd>' + (member
-        ? '<span class="assign-name">' + member.name + '</span>' + origin
+      '<dd>' + (members.length
+        ? '<span class="assign-name">' + members.map(function (m) { return m.name; }).join(', ') + '</span>' + origin
         : '<span class="assign-name is-unassigned">Unassigned</span>' + origin) +
       '</dd></div>';
   }
 
-  // El tercer puesto lo ocupa un coordinador o un supervisor: se nombra por el rol
-  // de quien esté asignado, y solo cae al genérico cuando está vacío.
-  const coordLabel = coordinator && ROLES[coordinator.roleKey] ? ROLES[coordinator.roleKey].name : 'Coordinator';
+  // El tercer puesto lo ocupan coordinadores o supervisores: se nombra por el rol de
+  // quienes estén asignados, y cae al genérico cuando está vacío o mezcla los dos roles.
+  const coordRoles = coordinators.map(function (m) { return m.roleKey; }).filter(function (r, i, a) { return a.indexOf(r) === i; });
+  const coordBase = coordRoles.length === 1 && ROLES[coordRoles[0]] ? ROLES[coordRoles[0]].name : 'Coordinator';
+  const coordLabel = coordinators.length > 1
+    ? (coordRoles.length === 1 ? coordBase + 's' : 'Coordinators / Supervisors')
+    : coordBase;
 
   container.innerHTML =
     '<section class="assign-section">' +
@@ -1371,9 +1424,9 @@ function renderAssignmentSection(containerId, options) {
         (canAssign() && onManage ? '<button type="button" class="op-actionbtn" data-manage>Manage</button>' : '') +
       '</div>' +
       '<dl class="assign-slots">' +
-        slot('Sales Rep', comercial, comercialType) +
-        slot('SDR', sdr, sdrType) +
-        slot(coordLabel, coordinator, null, 'Coordinator or supervisor who owns the account internally') +
+        slot(comerciales.length > 1 ? 'Sales Reps' : 'Sales Rep', comerciales, comercialType) +
+        slot('SDR', sdr ? [sdr] : [], sdrType) +
+        slot(coordLabel, coordinators, null, 'Coordinators or supervisors who own the account internally') +
       '</dl>' +
       (updatedAt ? '<p class="assign-section-updated">Last modified ' + updatedAt + '</p>' : '') +
     '</section>';
@@ -2264,9 +2317,9 @@ function companyContextCells(company) {
 // Emails del staff asignado en cada slot. El slot sin asignar deja su celda vacía.
 function assignmentCells(record) {
   return {
-    'Comercial asignado': staffEmail(record.comercialId),
+    'Comercial asignado': staffEmails(salesRepIdsOf(record)),
     'SDR asignado': staffEmail(record.sdrId),
-    'Coordinador/supervisor asignado': staffEmail(record.coordinatorId)
+    'Coordinador/supervisor asignado': staffEmails(coordinatorIdsOf(record))
   };
 }
 
@@ -2298,7 +2351,7 @@ function buildProspectExportRows(companies, listName) {
       'Lists': listName || '',
       // La asignación es por empresa, no por contacto: Contact Owner va vacía.
       'Contact Owner': '',
-      'Account Owner': staffEmail(c.coordinatorId),
+      'Account Owner': staffEmails(coordinatorIdsOf(c)),
       '# Employees': ctx['Tamaño'],
       'Industry': ctx['Industria'],
       'Website': withProtocol(ctx['Sitio web']),
@@ -2387,7 +2440,7 @@ function buildVacancyExportRows(vacancies) {
       // la celda la lee una persona. Relación y Etapa del embudo sí van crudas, por contrato.
       'Modalidad': modalityLabel(v.workModality),
       'Enlace al aviso': v.jobUrl,
-      'Coordinador/supervisor asignado': staffEmail(company ? company.coordinatorId : null),
+      'Coordinador/supervisor asignado': staffEmails(coordinatorIdsOf(company)),
       'Estado comercial': v.status,
       // El veredicto del clasificador y su certeza. Una vacante anterior al clasificador deja
       // las dos celdas vacías, que no es lo mismo que "no viable".
@@ -4966,3 +5019,10 @@ function fitTagRows(root) {
     window.addEventListener('resize', function () { clearTimeout(t); t = setTimeout(window.render, 150); });
   }
 }
+
+// Vacantes heredadas: toman todos los Sales Rep de su empresa (HUSPL-2.9).
+MOCK_VACANCIES.forEach(function (v) {
+  if (v.comercialIds || v.comercialType !== 'inherited') return;
+  const co = MOCK_COMPANIES.find(function (c) { return c.id === v.companyId; });
+  if (co && co.comercialIds) setSalesReps(v, co.comercialIds);
+});

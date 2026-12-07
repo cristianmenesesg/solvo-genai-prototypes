@@ -481,7 +481,7 @@
       MOCK_COMPANIES.find(function (c) { return c.id === 'comp-001'; });
 
     let coData = {
-      comercialId: company.comercialId, sdrId: company.sdrId, coordinatorId: company.coordinatorId
+      comercialIds: salesRepIdsOf(company), sdrId: company.sdrId, coordinatorIds: coordinatorIdsOf(company)
     };
 
 
@@ -1003,24 +1003,26 @@
     /* ---- Asignación ------------------------------------------------------------ */
     function renderAssignment() {
       renderAssignmentSection('assignmentSection', {
-        comercialId: coData.comercialId,
+        comercialIds: coData.comercialIds,
         sdrId: coData.sdrId,
-        coordinatorId: coData.coordinatorId,
+        coordinatorIds: coData.coordinatorIds,
         showInheritance: false,
         onManage: function () {
           openAssignmentPopup({
             title: company.name,
-            currentComercialId: coData.comercialId,
+            currentComercialIds: coData.comercialIds,
             currentSdrId: coData.sdrId,
-            currentCoordinatorId: coData.coordinatorId,
+            currentCoordinatorIds: coData.coordinatorIds,
             showInheritance: false,
-            onSave: function (newComercialId, newSdrId) {
-              coData.comercialId = newComercialId;
+            // Varios Sales Rep y varios coordinadores; quien guarda siendo coordinador o
+            // supervisor ya viene sumado en newCoordinatorIds (HUSPL-2.9).
+            onSave: function (newComercialIds, newSdrId, newCoordinatorIds) {
+              coData.comercialIds = newComercialIds;
               coData.sdrId = newSdrId;
-              company.comercialId = newComercialId;
+              coData.coordinatorIds = newCoordinatorIds;
+              setSalesReps(company, newComercialIds);
               company.sdrId = newSdrId;
-              coData.coordinatorId = coordinatorSlotOnSave(coData.coordinatorId);
-              company.coordinatorId = coData.coordinatorId;
+              setCoordinators(company, newCoordinatorIds);
               renderAssignment();
             }
           });
