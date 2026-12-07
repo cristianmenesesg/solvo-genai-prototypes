@@ -2231,11 +2231,12 @@ function countryOptionsHtml(selected) {
   }).join('');
 }
 
-// Selector de país de los listados: los dos marcados se leen "US + Spain".
+// Selector de país de los listados: uno por nombre ("United States"), varios por código
+// ("US · ES"). Vacío se asienta en los dos, así que se lee igual que los dos marcados.
 function countrySummary(value) {
-  const v = value || [];
-  if (!v.length || v.length === RECORD_COUNTRIES.length) return 'US + Spain';
-  return v.map(countryName).join(', ');
+  const v = value && value.length ? value : RECORD_COUNTRIES.map(function (c) { return c.code; });
+  if (v.length === 1) return countryName(v[0]);
+  return v.join(' · ');
 }
 
 // === CATÁLOGO DE POSICIONES (public.positions_catalog · HUPEA-0.1 / 0.4) ===

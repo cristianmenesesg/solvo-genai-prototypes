@@ -94,7 +94,7 @@ Open Positions y Companies comparten el patrón; cada uno declara su propio `FIL
   test(record, value) }         // predicado client-side; en la plataforma es un parámetro del endpoint
 ```
 
-**País**: Open Positions y Companies filtran por país (`United States`, `Spain`; los dos marcados por defecto, "US + Spain") desde la barra, el popup y su chip; el país de la vacante es el de su empresa, el filtro *US states* solo está disponible cuando United States es el único país elegido (con España u otro país se deshabilita en la barra y en el popup, suelta los estados elegidos y explica el motivo en un tooltip) y el archivo de posiciones suma la columna `País`.
+**País**: Open Positions y Companies filtran por país (`United States`, `Spain`; los dos marcados por defecto; el selector se lee "United States", "Spain" o "US · ES") desde la barra, el popup y su chip; el país de la vacante es el de su empresa, el filtro *US states* solo está disponible cuando United States es el único país elegido (con España u otro país se deshabilita en la barra y en el popup, suelta los estados elegidos y explica el motivo en un tooltip) y el archivo de posiciones suma la columna `País`.
 
 `state` es lo aplicado; `draft` lo que edita el popup hasta "Show results". La búsqueda por texto espera al botón; los selectores rápidos y los chips aplican al instante y escriben el mismo criterio que el popup. `isNeutral(f, v)` decide si un criterio se evalúa; `defaultFor` / `neutralFor` clonan objetos para no compartir referencias.
 
