@@ -4,11 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Open Positions - Solvo Platform</title>
-  <link rel="stylesheet" href="tokens.css?v=20261207d" />
-  <link rel="stylesheet" href="theme.css?v=20261207d" />
-  <link rel="stylesheet" href="styles.css?v=20261207d">
-  <link rel="stylesheet" href="r4-lists.css?v=20261207d">
-  <script src="theme.js?v=20261207d"></script>
+  <link rel="stylesheet" href="tokens.css?v=20261207e" />
+  <link rel="stylesheet" href="theme.css?v=20261207e" />
+  <link rel="stylesheet" href="styles.css?v=20261207e">
+  <link rel="stylesheet" href="r4-lists.css?v=20261207e">
+  <script src="theme.js?v=20261207e"></script>
 </head>
 <body>
   <!-- Mobile Header -->
@@ -128,7 +128,7 @@
     </div>
   </div>
 
-  <script src="rbac.js?v=20261207d"></script>
+  <script src="rbac.js?v=20261207e"></script>
   <script>
     /* ------------------------------------------------------------------------
        Open Positions — listado de vacantes (antes "Vacancies").
@@ -1070,45 +1070,29 @@
         onChange: function (v) { applyQuick('position', v); }
       });
 
-      // País: el mismo criterio que el popup. Con uno o dos países elegidos el selector
-      // los nombra; con más, los cuenta.
+      // País: el mismo criterio que el popup. La lectura del botón es countriesSummary.
       shellPickers.country = renderShellPicker('pickCountry', {
         icon: SHELL_ICONS.country,
         allLabel: 'All countries',
         plural: 'countries',
+        summary: countriesSummary,
         search: false,
         items: ENGINE_COUNTRIES.map(function (c) { return { value: c.code, label: c.name, note: c.group === 'sales' ? 'Sales' : 'Hiring' }; }),
         value: state.filters.country,
         onChange: function (v) { applyQuick('country', v); }
       });
-      nameCountries();
 
       // Locations: estados y ciudades de los países elegidos; render() rehace las opciones.
       shellPickers.locations = renderShellPicker('pickLocation', {
         icon: SHELL_ICONS.location,
         allLabel: 'All locations',
         plural: 'locations',
+        summary: locationsSummary,
         searchPlaceholder: 'Search city or state',
         items: locationItems(countriesIn(state.filters)),
         value: state.filters.locations,
         onChange: function (v) { applyQuick('locations', v); }
       });
-    }
-
-    // renderShellPicker cuenta a partir de dos ("2 countries"); para el default, que son
-    // dos, decir cuáles es más claro. Se observa la etiqueta porque el selector la repinta.
-    function nameCountries() {
-      const el = document.getElementById('pickCountry-value');
-      if (!el) return;
-      const fix = function () {
-        const v = state.filters.country || [];
-        if (v.length === 2) {
-          const txt = v.map(function (c) { return c === 'US' ? 'US' : countryName(c); }).join(' + ');
-          if (el.textContent !== txt) el.textContent = txt;
-        }
-      };
-      new MutationObserver(fix).observe(el, { childList: true, characterData: true, subtree: true });
-      fix();
     }
 
     function syncShellPickers() {

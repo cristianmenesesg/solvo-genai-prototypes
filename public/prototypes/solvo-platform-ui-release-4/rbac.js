@@ -3300,6 +3300,8 @@ function renderShellPicker(containerId, options) {
   const list = document.getElementById(containerId + '-list');
 
   function label() {
+    // `summary(value)` reemplaza la lectura por defecto cuando el selector la necesita propia.
+    if (opts.summary) { valueEl.textContent = opts.summary(value.slice()); return; }
     if (!value.length) { valueEl.textContent = opts.allLabel || 'All'; return; }
     if (value.length === 1) {
       const hit = items.find(function (i) { return i.value === value[0]; });
@@ -4849,6 +4851,22 @@ function locationMatches(record, ids) {
     const raw = record.cityRaw || record.city;
     return !!raw && record.countryCode === l.country && foldText(raw) === foldText(l.name);
   });
+}
+
+// Lectura de los selectores de la barra. País: uno por nombre ("United States"), dos o
+// tres por código ("US · ES · CO"), más de tres con los dos primeros y cuántos más
+// ("US · ES +3"). Locations: una o dos por nombre ("Florida · Medellín"), más con la
+// cantidad. Los nombres completos quedan en los chips de la barra de filtros.
+function countriesSummary(codes) {
+  if (!codes.length) return 'All countries';
+  if (codes.length === 1) return countryName(codes[0]);
+  if (codes.length <= 3) return codes.join(' · ');
+  return codes.slice(0, 2).join(' · ') + ' +' + (codes.length - 2);
+}
+function locationsSummary(ids) {
+  if (!ids.length) return 'All locations';
+  if (ids.length <= 2) return ids.map(locationLabel).join(' · ');
+  return ids.length + ' locations';
 }
 
 // "Locations: Florida, Medellín" — hasta dos por nombre; con más, la cantidad.

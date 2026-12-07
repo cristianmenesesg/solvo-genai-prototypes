@@ -4,11 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Companies - Solvo Platform</title>
-  <link rel="stylesheet" href="tokens.css?v=20261207d" />
-  <link rel="stylesheet" href="theme.css?v=20261207d" />
-  <link rel="stylesheet" href="styles.css?v=20261207d">
-  <link rel="stylesheet" href="r4-company.css?v=20261207d">
-  <script src="theme.js?v=20261207d"></script>
+  <link rel="stylesheet" href="tokens.css?v=20261207e" />
+  <link rel="stylesheet" href="theme.css?v=20261207e" />
+  <link rel="stylesheet" href="styles.css?v=20261207e">
+  <link rel="stylesheet" href="r4-company.css?v=20261207e">
+  <script src="theme.js?v=20261207e"></script>
 </head>
 <body>
   <header class="mobile-header">
@@ -235,7 +235,7 @@
     </div>
   </div>
 
-  <script src="rbac.js?v=20261207d"></script>
+  <script src="rbac.js?v=20261207e"></script>
   <script>
     /* ------------------------------------------------------------------------
        Companies — listado de empresas.
@@ -1150,6 +1150,7 @@
         icon: SHELL_ICONS.country,
         allLabel: 'All countries',
         plural: 'countries',
+        summary: countriesSummary,
         search: false,
         items: ENGINE_COUNTRIES.map(function (x) { return { value: x.code, label: x.name, note: x.code }; }),
         value: state.filters.country,
@@ -1161,6 +1162,7 @@
         icon: SHELL_ICONS.location,
         allLabel: 'All locations',
         plural: 'locations',
+        summary: locationsSummary,
         searchPlaceholder: 'Search city or state',
         items: locationItems(locationCountries(state.filters)),
         value: state.filters.locations,
