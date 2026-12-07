@@ -4,11 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Open Positions - Solvo Platform</title>
-  <link rel="stylesheet" href="tokens.css?v=20261207a" />
-  <link rel="stylesheet" href="theme.css?v=20261207a" />
-  <link rel="stylesheet" href="styles.css?v=20261207a">
-  <link rel="stylesheet" href="r4-lists.css?v=20261207a">
-  <script src="theme.js?v=20261207a"></script>
+  <link rel="stylesheet" href="tokens.css?v=20261207c" />
+  <link rel="stylesheet" href="theme.css?v=20261207c" />
+  <link rel="stylesheet" href="styles.css?v=20261207c">
+  <link rel="stylesheet" href="r4-lists.css?v=20261207c">
+  <script src="theme.js?v=20261207c"></script>
 </head>
 <body>
   <!-- Mobile Header -->
@@ -127,7 +127,7 @@
     </div>
   </div>
 
-  <script src="rbac.js?v=20261207a"></script>
+  <script src="rbac.js?v=20261207c"></script>
   <script>
     /* ------------------------------------------------------------------------
        Open Positions — listado de vacantes (antes "Vacancies").
@@ -169,15 +169,14 @@
                     países de contratación son otro universo de trabajo; la × del chip
                     sí lo lleva al neutro, que es como se ven todos. El selector rápido
                     de la barra es este mismo criterio.
-         Ciudades   criterio `cities` con renderCityChecklist(): ciudades del catálogo
-                    (GEO_CITIES) agrupadas por país, solo de los países elegidos. El valor
-                    guarda las DESMARCADAS: [] = todas marcadas = neutro, sin chip; así una
-                    ciudad de un país que se suma entra marcada. Al cambiar los países se
-                    descartan las desmarcadas de países que ya no están.
-                    Ciudad fuera del catálogo (`cityRaw`, sin `cityId`): se muestra la
-                    ciudad publicada, sin marca. No se puede elegir, así que la vacante se
-                    conserva mientras su país esté elegido y su lista de ciudades esté
-                    completa; si el usuario recorta las ciudades de ese país, sale.
+         Locations  criterio `locations` con renderLocationPicker() (rbac 20.14): un
+                    buscador de estados, provincias y ciudades de cualquier país, que
+                    se eligen como chips ('div:US-FL', 'city:co-medellin'). [] = neutro,
+                    sin chip. Recorta por inclusión: la vacante queda si está en alguna
+                    de las ubicaciones (división por divisionCode, ciudad por cityId; la
+                    ciudad fuera del catálogo, `cityRaw`, coincide por nombre en su
+                    país). Elegir una ubicación de un país que el criterio de país no
+                    incluye suma ese país; al quitar un país se sueltan sus ubicaciones.
          Salario    USD anual primero (filtro, orden y export como antes); el publicado,
                     con su moneda y periodo, con menos jerarquía cuando no es USD/año.
          Export     las filas de rbac (buildVacancyExportRows) se extienden acá, una
@@ -317,15 +316,10 @@
         test: function (vac, v) { return v.indexOf(vac.countryCode) !== -1; }
       },
       {
-        key: 'cities', group: 'Location', label: 'Cities', type: 'cities', def: [], neutral: [],
-        hint: 'Cities of the selected countries. Uncheck the ones to leave out.',
-        chip: function (v, ctx) { return citiesChip(v, ctx); },
-        test: function (vac, v) {
-          if (vac.cityId) return v.indexOf(vac.cityId) === -1;
-          // Fuera del catálogo: no hay casilla que la represente. Se queda mientras la
-          // lista de su país esté completa.
-          return !v.some(function (id) { const c = geoCity(id); return c && c.country === vac.countryCode; });
-        }
+        key: 'locations', group: 'Location', label: 'Locations', type: 'locations', def: [], neutral: [],
+        hint: 'States, provinces and cities of any country. Choosing one from a country that is not selected adds that country.',
+        chip: function (v) { return locationsChip(v); },
+        test: function (vac, v) { return locationMatches(vac, v); }
       },
 
       // ---- Position ----
@@ -592,7 +586,6 @@
     }
 
     // --- Ayudas de Release 4: ciudades, países y roles ------------------------
-    function geoCity(id) { return GEO_CITIES.find(function (c) { return c.id === id; }) || null; }
 
     // placeLabel repite el nombre cuando la ciudad y su división se llaman igual
     // ("Madrid, Madrid · Spain"); en la card se dice una vez.
@@ -608,196 +601,25 @@
       return v && v.length ? v.slice() : ALL_COUNTRIES.slice();
     }
 
-    // Las desmarcadas de un país que ya no está elegido no recortan nada y confundirían
-    // al chip: se descartan cada vez que cambia el país.
-    function pruneCities(filters) {
+    // Las ubicaciones de un país que ya no está elegido no muestran nada: se sueltan
+    // cada vez que cambia el país.
+    function pruneLocations(filters) {
       const allowed = countriesIn(filters);
-      filters.cities = (filters.cities || []).filter(function (id) {
-        const c = geoCity(id);
-        return c && allowed.indexOf(c.country) !== -1;
+      filters.locations = (filters.locations || []).filter(function (id) {
+        return allowed.indexOf(locationCountry(id)) !== -1;
       });
     }
 
-    // "Cities: US 5 of 13" — un país recortado; "Cities: US 5 of 13, ES 2 of 7" — dos;
-    // con más, el total.
-    function citiesChip(unchecked, filters) {
-      const countries = countriesIn(filters || state.filters);
-      const narrowed = countries.filter(function (code) {
-        return unchecked.some(function (id) { const c = geoCity(id); return c && c.country === code; });
-      }).map(function (code) {
-        const total = GEO_CITIES.filter(function (c) { return c.country === code; }).length;
-        const off = unchecked.filter(function (id) { const c = geoCity(id); return c && c.country === code; }).length;
-        return { code: code, on: total - off, total: total };
+    // Elegir una ubicación de un país que el criterio no incluye suma ese país. Con el
+    // criterio en neutro (todos los países) no hace falta.
+    function addLocationCountries(filters) {
+      const cur = filters.country || [];
+      if (!cur.length) return;
+      (filters.locations || []).forEach(function (id) {
+        const cc = locationCountry(id);
+        if (cc && cur.indexOf(cc) === -1) cur.push(cc);
       });
-      if (narrowed.length <= 2) return 'Cities: ' + narrowed.map(function (n) { return n.code + ' ' + n.on + ' of ' + n.total; }).join(', ');
-      const on = narrowed.reduce(function (a, n) { return a + n.on; }, 0);
-      const total = narrowed.reduce(function (a, n) { return a + n.total; }, 0);
-      return 'Cities: ' + on + ' of ' + total + ' in ' + narrowed.length + ' countries';
-    }
-
-    /* Lista de ciudades por país, con casillas. Componente de la página, reutilizable:
-         renderCityChecklist(container, { countries, selected, onChange, idPrefix, cities })
-         countries  códigos de país a mostrar, en ese orden (un acordeón por país)
-         selected   ids de ciudad marcados
-         onChange   recibe los ids marcados después de cada cambio
-         cities     opcional: [{ id, name, country, division }]; por defecto GEO_CITIES
-       Las listas pueden crecer mucho, así que:
-         · cada país es un acordeón: cabecera con chevron, nombre, "N of M selected" y
-           All / None, que funcionan con el grupo cerrado. Arrancan cerrados; si hay un
-           solo país, abierto.
-         · adentro, 24 ciudades por página con un paginador compacto.
-         · el buscador (sin acentos ni mayúsculas) filtra en todos los países: abre los
-           grupos con coincidencias, oculta los demás y lleva cada grupo a la página 1;
-           al vaciarlo vuelve el estado abierto/cerrado de antes. Con búsqueda activa,
-           All / None actúan sobre las coincidencias de ese país; sin búsqueda, sobre
-           todas sus ciudades.
-       El componente repinta solo sus grupos, nunca el buscador: escribir y marcar no
-       pierden el foco. */
-    const CITYLIST_PAGE = 24;
-    const ICON_CHEVRON = '<svg class="r4-citylist-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>';
-
-    function renderCityChecklist(container, options) {
-      const opts = options || {};
-      const prefix = opts.idPrefix || 'cl';
-      const source = opts.cities || GEO_CITIES;
-      const checked = new Set(opts.selected || []);
-      function fold(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
-
-      const groups = (opts.countries || []).map(function (code) {
-        return {
-          code: code,
-          cities: source.filter(function (c) { return c.country === code; })
-            .sort(function (a, b) { return a.name.localeCompare(b.name); })
-            .map(function (c) { return Object.assign({ key: fold(c.name) }, c); })
-        };
-      }).filter(function (g) { return g.cities.length; });
-
-      const ui = { query: '', expanded: new Set(groups.length === 1 ? [groups[0].code] : []), saved: null, page: {} };
-
-      container.innerHTML =
-        '<div class="r4-citylist">' +
-          (groups.length
-            ? '<input type="search" class="r4-citylist-search" id="' + prefix + '-q" placeholder="Search city" autocomplete="off" aria-label="Search city">' +
-              '<div id="' + prefix + '-groups"></div>' +
-              '<p class="r4-citylist-empty" id="' + prefix + '-empty" hidden>No city matches that search.</p>'
-            : '<p class="r4-citylist-empty">The selected countries have no cities in the catalog.</p>') +
-        '</div>';
-      if (!groups.length) return { getSelected: function () { return Array.from(checked); } };
-
-      const search = document.getElementById(prefix + '-q');
-      const mount = document.getElementById(prefix + '-groups');
-
-      function matches(g) {
-        const q = fold(ui.query.trim());
-        return q ? g.cities.filter(function (c) { return c.key.indexOf(q) !== -1; }) : g.cities;
-      }
-
-      function pager(code, page, pages, total) {
-        if (pages <= 1) return '';
-        const from = (page - 1) * CITYLIST_PAGE + 1, to = Math.min(page * CITYLIST_PAGE, total);
-        let nums = '';
-        if (pages <= 7) {
-          for (let i = 1; i <= pages; i++) {
-            nums += '<button type="button" data-page="' + code + ':' + i + '"' + (i === page ? ' aria-current="page"' : '') + '>' + i + '</button>';
-          }
-        }
-        return '<div class="r4-citylist-pager">' +
-          '<span class="r4-citylist-range">' + from + '–' + to + ' of ' + total + '</span>' +
-          '<button type="button" data-page="' + code + ':' + (page - 1) + '"' + (page === 1 ? ' disabled' : '') + ' aria-label="Previous page">Prev</button>' +
-          nums +
-          '<button type="button" data-page="' + code + ':' + (page + 1) + '"' + (page === pages ? ' disabled' : '') + ' aria-label="Next page">Next</button>' +
-        '</div>';
-      }
-
-      function paint() {
-        let any = false;
-        mount.innerHTML = groups.map(function (g) {
-          const list = matches(g);
-          if (!list.length) return '';
-          any = true;
-          const open = ui.expanded.has(g.code);
-          const on = g.cities.filter(function (c) { return checked.has(c.id); }).length;
-          const pages = Math.max(1, Math.ceil(list.length / CITYLIST_PAGE));
-          const page = Math.min(ui.page[g.code] || 1, pages);
-          const slice = list.slice((page - 1) * CITYLIST_PAGE, page * CITYLIST_PAGE);
-          const bodyId = prefix + '-body-' + g.code;
-          return '<section class="r4-citylist-group" data-country="' + g.code + '">' +
-            '<div class="r4-citylist-head" aria-expanded="' + open + '">' +
-              '<button type="button" class="r4-citylist-toggle" data-toggle="' + g.code + '" aria-expanded="' + open + '" aria-controls="' + bodyId + '">' +
-                ICON_CHEVRON + '<span class="r4-citylist-name">' + esc(countryName(g.code)) + '</span>' +
-              '</button>' +
-              '<span class="r4-citylist-count">' + on + ' of ' + g.cities.length + ' selected' +
-                (ui.query.trim() ? ' · ' + list.length + ' match' + (list.length === 1 ? '' : 'es') : '') + '</span>' +
-              '<span class="r4-citylist-actions">' +
-                '<button type="button" data-all="' + g.code + '">All</button>' +
-                '<button type="button" data-none="' + g.code + '">None</button>' +
-              '</span>' +
-            '</div>' +
-            '<div class="r4-citylist-body" id="' + bodyId + '"' + (open ? '' : ' hidden') + '>' +
-              (open ? '<div class="r4-citylist-grid">' + slice.map(function (c) {
-                return '<label class="r4-citylist-item" title="' + esc(c.name + (c.division ? ', ' + divisionName(c.division) : '')) + '">' +
-                  '<input type="checkbox" value="' + esc(c.id) + '"' + (checked.has(c.id) ? ' checked' : '') + '>' +
-                  '<span>' + esc(c.name) + '</span></label>';
-              }).join('') + '</div>' + pager(g.code, page, pages, list.length) : '') +
-            '</div>' +
-          '</section>';
-        }).join('');
-        document.getElementById(prefix + '-empty').hidden = any;
-
-        mount.querySelectorAll('input[type="checkbox"]').forEach(function (cb) {
-          cb.onchange = function () {
-            if (cb.checked) checked.add(cb.value); else checked.delete(cb.value);
-            const count = cb.closest('.r4-citylist-group').querySelector('.r4-citylist-count');
-            const g = groups.find(function (x) { return x.code === cb.closest('.r4-citylist-group').dataset.country; });
-            const list = matches(g);
-            count.textContent = g.cities.filter(function (c) { return checked.has(c.id); }).length + ' of ' + g.cities.length + ' selected' +
-              (ui.query.trim() ? ' · ' + list.length + ' match' + (list.length === 1 ? '' : 'es') : '');
-            if (opts.onChange) opts.onChange(Array.from(checked));
-          };
-        });
-        mount.querySelectorAll('[data-toggle]').forEach(function (b) {
-          b.onclick = function () {
-            const code = b.dataset.toggle;
-            if (ui.expanded.has(code)) ui.expanded.delete(code); else ui.expanded.add(code);
-            paint();
-            const again = mount.querySelector('[data-toggle="' + code + '"]');
-            if (again) again.focus();
-          };
-        });
-        mount.querySelectorAll('[data-page]').forEach(function (b) {
-          b.onclick = function () {
-            const parts = b.dataset.page.split(':');
-            ui.page[parts[0]] = Number(parts[1]);
-            paint();
-          };
-        });
-        function setGroup(code, on) {
-          const g = groups.find(function (x) { return x.code === code; });
-          matches(g).forEach(function (c) { if (on) checked.add(c.id); else checked.delete(c.id); });
-          paint();
-          if (opts.onChange) opts.onChange(Array.from(checked));
-        }
-        mount.querySelectorAll('[data-all]').forEach(function (b) { b.onclick = function () { setGroup(b.dataset.all, true); }; });
-        mount.querySelectorAll('[data-none]').forEach(function (b) { b.onclick = function () { setGroup(b.dataset.none, false); }; });
-      }
-
-      // Al empezar a buscar se guarda qué estaba abierto; al vaciar el buscador, vuelve.
-      search.oninput = function () {
-        const had = !!ui.query.trim();
-        ui.query = search.value;
-        const has = !!ui.query.trim();
-        if (has && !had) ui.saved = new Set(ui.expanded);
-        if (has) ui.expanded = new Set(groups.filter(function (g) { return matches(g).length; }).map(function (g) { return g.code; }));
-        if (!has && had) { ui.expanded = ui.saved || new Set(); ui.saved = null; }
-        ui.page = {};
-        paint();
-      };
-      paint();
-
-      return {
-        getSelected: function () { return Array.from(checked); },
-        focusSearch: function () { search.focus(); }
-      };
+      filters.country = cur;
     }
 
     function defaultFor(f) {
@@ -833,11 +655,11 @@
     // país—, que vuelven a su default.
     function clearFilters(target) {
       visibleFilters().forEach(function (f) { target[f.key] = f.clearTo === 'def' ? defaultFor(f) : neutralFor(f); });
-      pruneCities(target);
+      pruneLocations(target);
     }
 
     function isNeutral(f, v) {
-      if (f.type === 'multi' || f.type === 'search' || f.type === 'cities') return !v || !v.length;
+      if (f.type === 'multi' || f.type === 'search' || f.type === 'locations') return !v || !v.length;
       if (f.type === 'text') return !v;
       if (f.type === 'daterange') return !v || v === 'all';
       if (f.type === 'dm') return !v || (v.mode === 'all' && !(v.roles || []).length);
@@ -1154,7 +976,7 @@
       visibleFilters().forEach(function (f) {
         const v = state.filters[f.key];
         if (isNeutral(f, v)) return;
-        if ((f.type === 'multi' || f.type === 'search' || f.type === 'cities') && (!v || !v.length)) return;
+        if ((f.type === 'multi' || f.type === 'search' || f.type === 'locations') && (!v || !v.length)) return;
         if (f.type === 'text' && !v) return;
         const text = f.chip(v);
         if (text) chips.push({ key: f.key, text: text });
@@ -1194,7 +1016,7 @@
       else {
         const f = FILTERS.find(function (x) { return x.key === key; });
         state.filters[key] = neutralFor(f);
-        if (key === 'country') pruneCities(state.filters);
+        if (key === 'country') pruneLocations(state.filters);
         syncShellPickers();
       }
       state.page = 1;
@@ -1226,7 +1048,7 @@
     // Los tres filtros de al lado se aplican al elegir.
     function applyQuick(key, value) {
       state.filters[key] = value;
-      if (key === 'country') pruneCities(state.filters);
+      if (key === 'country') pruneLocations(state.filters);
       state.page = 1;
       render();
     }
@@ -1326,8 +1148,6 @@
     function draftCount(f) {
       const v = draft[f.key];
       if (isNeutral(f, v)) return 0;
-      // Ciudades guarda las desmarcadas: su número no es lo que el usuario eligió.
-      if (f.type === 'cities') return 1;
       if (Array.isArray(v)) return v.length;
       if (f.type === 'dm') return 1 + (v.roles || []).length;
       return 1;
@@ -1384,8 +1204,8 @@
       const opts = filterOptions(f);
 
       let body = '';
-      if (f.type === 'cities') {
-        body = '<div id="panelCities"></div>';
+      if (f.type === 'locations') {
+        body = '<div id="panelLocations"></div>';
       } else if (f.type === 'text') {
         body = '<input type="text" class="op-states-search" id="panelText" placeholder="' + esc(f.placeholder || '') +
           '" value="' + esc(v || '') + '" style="max-width:420px;">';
@@ -1463,24 +1283,23 @@
           '</div>' +
         '</div>' + body;
 
-      // Ciudades: la lista guarda las marcadas y el criterio las desmarcadas (ver cabecera).
-      if (f.type === 'cities') {
-        const countries = countriesIn(draft);
-        const all = GEO_CITIES.filter(function (c) { return countries.indexOf(c.country) !== -1; }).map(function (c) { return c.id; });
-        renderCityChecklist(document.getElementById('panelCities'), {
-          idPrefix: 'opCities',
-          countries: countries,
-          selected: all.filter(function (id) { return (v || []).indexOf(id) === -1; }),
-          onChange: function (checkedIds) {
-            draft.cities = all.filter(function (id) { return checkedIds.indexOf(id) === -1; });
+      if (f.type === 'locations') {
+        renderLocationPicker(document.getElementById('panelLocations'), {
+          idPrefix: 'opLoc',
+          selected: v || [],
+          emptyHint: 'All locations of the selected countries.',
+          onChange: function (ids) {
+            draft.locations = ids;
+            addLocationCountries(draft);
             renderRail();
             renderModalChips();
           }
         });
+        setTimeout(function () { const q = document.getElementById('opLoc-q'); if (q) q.focus(); }, 0);
       }
 
       const clear = document.getElementById('panelClear');
-      if (clear) clear.onclick = function () { draft[f.key] = neutralFor(f); if (f.key === 'country') pruneCities(draft); renderModal(); };
+      if (clear) clear.onclick = function () { draft[f.key] = neutralFor(f); if (f.key === 'country') pruneLocations(draft); renderModal(); };
 
       const all = document.getElementById('panelAll');
       if (all) all.onclick = function () { draft[f.key] = opts.map(function (o) { return o.value; }); renderModal(); };
@@ -1493,12 +1312,12 @@
       const dmNone = document.getElementById('dmNone');
       if (dmNone) dmNone.onclick = function () { draft[f.key] = { mode: 'with', roles: [] }; renderModal(); };
 
-      // La lista de ciudades cablea sus propias casillas.
-      if (f.type !== 'cities') panel.querySelectorAll('input[type="checkbox"], input[type="radio"]').forEach(function (input) {
+      // El buscador de ubicaciones cablea sus propios controles.
+      if (f.type !== 'locations') panel.querySelectorAll('input[type="checkbox"], input[type="radio"]').forEach(function (input) {
         input.onchange = function () {
           if (f.type === 'multi') {
             draft[f.key] = Array.prototype.slice.call(panel.querySelectorAll('input:checked')).map(function (i) { return i.value; });
-            if (f.key === 'country') pruneCities(draft);
+            if (f.key === 'country') pruneLocations(draft);
           } else if (f.type === 'dm') {
             const cur = draft[f.key] || defaultFor(f);
             if (input.className.indexOf('dm-role') !== -1) {
@@ -1611,7 +1430,7 @@
         b.onclick = function () {
           const f = FILTERS.find(function (x) { return x.key === b.dataset.dchip; });
           draft[f.key] = neutralFor(f);
-          if (f.key === 'country') pruneCities(draft);
+          if (f.key === 'country') pruneLocations(draft);
           renderModal();
         };
       });

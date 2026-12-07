@@ -1603,7 +1603,7 @@ function openScrapePopup(options) {
     typed: options.company ? options.company.name : '',
     companyCountry: trigger.countries[0],      // país donde se busca una empresa que no está en el catálogo
     positionIds: [],
-    cityIds: []
+    locations: []                              // 'div:…' y 'city:…' (rbac 20.14)
   };
   var focusAfter = null;                       // id del campo que recupera el foco tras repintar
 
@@ -1645,6 +1645,23 @@ function openScrapePopup(options) {
     return trigger.locations.map(function (l) { return GEO_CITIES.find(function (c) { return c.id === l.cityId; }); })
       .filter(function (c) { return c && c.country === cc; });
   }
+  // Estados o provincias que tienen alguna ciudad del trigger en el país.
+  function tripDivisions() {
+    var codes = tripCities().map(function (c) { return c.division; });
+    return GEO_DIVISIONS.filter(function (d) { return codes.indexOf(d.code) >= 0; });
+  }
+  // Ciudades que se buscan: las elegidas y las del trigger en cada estado elegido.
+  function chosenCityIds() {
+    var out = [];
+    state.locations.forEach(function (id) {
+      var l = locationOf(id);
+      if (!l) return;
+      var ids = l.kind === 'city' ? [l.code]
+        : tripCities().filter(function (c) { return c.division === l.code; }).map(function (c) { return c.id; });
+      ids.forEach(function (x) { if (out.indexOf(x) < 0) out.push(x); });
+    });
+    return out;
+  }
   // Términos que el trigger tiene activos en el país (de una posición, o de todas).
   function activeTerms(positionId) {
     var cc = country();
@@ -1657,11 +1674,12 @@ function openScrapePopup(options) {
       ? state.positionIds.reduce(function (acc, pid) { return acc.concat(activeTerms(pid)); }, [])
       : activeTerms();
   }
-  // Al cambiar de país se sueltan las posiciones y ciudades que no aplican al nuevo.
+  // Al cambiar de país se sueltan las posiciones y ubicaciones que no aplican al nuevo.
   function pruneForCountry() {
     state.positionIds = state.positionIds.filter(function (pid) { return activeTerms(pid).length > 0; });
-    var ok = tripCities().map(function (c) { return c.id; });
-    state.cityIds = state.cityIds.filter(function (id) { return ok.indexOf(id) >= 0; });
+    var ok = tripCities().map(function (c) { return 'city:' + c.id; })
+      .concat(tripDivisions().map(function (d) { return 'div:' + d.code; }));
+    state.locations = state.locations.filter(function (id) { return ok.indexOf(id) >= 0; });
   }
 
   // Guarda contra repetir la misma empresa dentro de la última hora.
@@ -1784,11 +1802,13 @@ function openScrapePopup(options) {
         comboField('odr-pos', 'Search a position', '', 'Add a position') +
         (state.positionIds.length ? '' : '<div style="' + hintCss + '">All positions.</div>');
 
-      // Ciudades (opcional)
-      html += '<label style="' + labelCss + '" for="odr-city">Cities <span style="' + optCss + '">(optional)</span></label>' +
-        (state.cityIds.length ? '<div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px;">' + chips(state.cityIds, cityName, 'city') + '</div>' : '') +
-        comboField('odr-city', 'Search a city', '', 'Add a city') +
-        (state.cityIds.length ? '' : '<div style="' + hintCss + '">The whole country.</div>');
+      // Ubicaciones (opcional): estados o provincias y ciudades del país de la empresa.
+      html += '<label style="' + labelCss + '" for="odr-loc">Locations <span style="' + optCss + '">(optional)</span></label>' +
+        (state.locations.length ? '<div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px;">' + chips(state.locations, locationLabel, 'loc') + '</div>' : '') +
+        comboField('odr-loc', 'Search a city or state', '', 'Add a location') +
+        '<div style="' + hintCss + '">' + (state.locations.length
+          ? chosenCityIds().length + ' cit' + (chosenCityIds().length === 1 ? 'y' : 'ies') + ' to search.'
+          : 'The whole country.') + '</div>';
     }
 
     html += '<div id="odr-warn"></div>';
@@ -1850,28 +1870,27 @@ function openScrapePopup(options) {
       }).map(function (p) { var n = activeTerms(p.id).length; return { value: p.id, label: p.name, note: n + ' term' + (n === 1 ? '' : 's') }; });
     }, function (it) { state.positionIds.push(it.value); focusAfter = 'odr-pos'; render(); }, 0);
 
-    // Ciudades del trigger en el país.
-    combo('odr-city', function (q) {
-      return tripCities().filter(function (c) {
-        return state.cityIds.indexOf(c.id) < 0 && (!q || fold(c.name + ' ' + divisionName(c.division)).indexOf(q) >= 0);
-      }).map(function (c) { return { value: c.id, label: c.name, note: divisionName(c.division) }; });
-    }, function (it) { state.cityIds.push(it.value); focusAfter = 'odr-city'; render(); }, 0);
+    // Estados y ciudades del trigger en el país; un estado busca todas sus ciudades.
+    combo('odr-loc', function (q) {
+      return searchLocations(q, { exclude: state.locations, divisions: tripDivisions(), cities: tripCities(), limit: 8 })
+        .map(function (it) { return { value: it.value, label: it.label, note: it.note.split(' · ')[0] }; });
+    }, function (it) { state.locations.push(it.value); focusAfter = 'odr-loc'; render(); }, 0);
 
     body.querySelectorAll('[data-unchip]').forEach(function (b) {
       b.onclick = function () {
         var v = b.getAttribute('data-v');
         if (b.getAttribute('data-unchip') === 'pos') { state.positionIds = state.positionIds.filter(function (x) { return x !== v; }); focusAfter = 'odr-pos'; }
-        else { state.cityIds = state.cityIds.filter(function (x) { return x !== v; }); focusAfter = 'odr-city'; }
+        else { state.locations = state.locations.filter(function (x) { return x !== v; }); focusAfter = 'odr-loc'; }
         render();
       };
     });
   }
 
-  // Cantidad de búsquedas: servicio × ciudad (o el país) × término de las posiciones elegidas
+  // Cantidad de búsquedas: servicio × ciudad (las de cada estado elegido, o el país) × término de las posiciones elegidas
   // (sin posiciones, una consulta por empresa en cada servicio).
   function searchCount() {
     var chosenTerms = state.positionIds.length ? usedTerms().length : 1;
-    return services().length * Math.max(1, state.cityIds.length) * Math.max(1, chosenTerms);
+    return services().length * Math.max(1, chosenCityIds().length) * Math.max(1, chosenTerms);
   }
 
   // Resumen, avisos y habilitación del envío.
@@ -1901,7 +1920,7 @@ function openScrapePopup(options) {
     }
     if (block === null) {
       sum.textContent = (state.positionIds.length ? state.positionIds.length + ' position' + (state.positionIds.length === 1 ? '' : 's') : 'All positions') + ' · ' +
-        (state.cityIds.length ? state.cityIds.length + ' cit' + (state.cityIds.length === 1 ? 'y' : 'ies') : 'whole country');
+        (state.locations.length ? state.locations.length + ' location' + (state.locations.length === 1 ? '' : 's') : 'whole country');
     } else sum.textContent = block === '' ? 'Choose a company' : '';
     var disabled = block !== null;
     sendBtn.disabled = disabled;
@@ -1918,7 +1937,7 @@ function openScrapePopup(options) {
       companyName: state.company ? state.company.name : (looksLikeDomain(typed) ? null : typed),
       domain: state.company ? (state.company.domain || null) : (looksLikeDomain(typed) ? norm(typed) : null),
       country: country(),
-      positionIds: state.positionIds.slice(), cityIds: state.cityIds.slice(),
+      positionIds: state.positionIds.slice(), locations: state.locations.slice(), cityIds: chosenCityIds(),
       termIds: state.positionIds.length ? usedTerms().map(function (t) { return t.id; }) : [],
       windowDays: trigger.windowDays || 1, serviceIds: services(),
       progress: { searched: 0, toSearch: searchCount(), found: 0, analyzed: 0, viable: 0 },
@@ -4045,6 +4064,8 @@ function bookingFunnel(days) {
    20.11 EJECUCIONES ............. ENGINE_EXECUTIONS, getInvocations
    20.12 SOLICITUDES ............. MOCK_REQUESTS (A pedido e Investigación a pedido)
    20.13 ETIQUETAS Y HELPERS ..... countryName, triggerName, serviceName, salary…
+   20.14 UBICACIONES ............. locationOf, searchLocations, locationMatches,
+                                   renderLocationPicker (filtro Locations)
 
    Estado editable en localStorage: `r4Triggers`, `r4Services`, `r4Terms`,
    `r4Roles`, `r4Prompts`, `r4Outreach`, `r4Requests` (ver engineLoad/engineSave).
@@ -4744,6 +4765,188 @@ function placeLabel(record, withCountry) {
   let out = parts.join(', ');
   if (withCountry !== false && record.countryCode && record.countryCode !== 'US') out += (out ? ' · ' : '') + countryName(record.countryCode);
   return out;
+}
+
+/* ---- 20.14 Ubicaciones (filtro Locations y Search Positions) ---------------
+   Una ubicación es una división (estado, provincia, departamento…) o una ciudad del
+   catálogo, de cualquier país. Su valor lleva el tipo: 'div:US-FL', 'city:us-miami'.
+   Las ciudades inactivas también se ofrecen: el filtro mira lo que ya está en la
+   plataforma, no dónde busca el motor.
+     locationOf(id)            → { id, kind, code, name, country, division } o null
+     locationLabel(id)         → "Florida", "Medellín"
+     locationNote(id)          → "State · United States", "Antioquia · Colombia"
+     searchLocations(q, opts)  → [{ value, label, note }] — opts: { exclude, divisions, cities, limit }
+     locationMatches(rec, ids) → la vacante o la sede está en alguna de las ubicaciones
+     renderLocationPicker(container, opts) — buscador con sugerencias + chips (abajo) */
+function foldText(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim(); }
+
+function locationOf(id) {
+  const s = String(id || '');
+  if (s.indexOf('div:') === 0) {
+    const d = GEO_DIVISIONS.find(function (x) { return x.code === s.slice(4); });
+    return d ? { id: s, kind: 'division', code: d.code, name: d.name, country: d.country, division: d.code } : null;
+  }
+  if (s.indexOf('city:') === 0) {
+    const c = GEO_CITIES.find(function (x) { return x.id === s.slice(5); });
+    return c ? { id: s, kind: 'city', code: c.id, name: c.name, country: c.country, division: c.division } : null;
+  }
+  return null;
+}
+function locationLabel(id) { const l = locationOf(id); return l ? l.name : ''; }
+function locationCountry(id) { const l = locationOf(id); return l ? l.country : null; }
+function locationNote(id) {
+  const l = locationOf(id);
+  if (!l) return '';
+  if (l.kind === 'division') return ((engineCountry(l.country) || {}).divisionLabel || 'Division') + ' · ' + countryName(l.country);
+  return divisionName(l.division) + ' · ' + countryName(l.country);
+}
+
+// Coincide por el nombre propio, por el de su división o por el país; las que coinciden
+// por nombre propio van primero, y entre ellas las que empiezan con lo escrito.
+// Los estados de EE. UU. también se encuentran por su código ("fl").
+function searchLocations(q, opts) {
+  const o = opts || {};
+  const query = foldText(q);
+  const exclude = o.exclude || [];
+  const divisions = o.divisions || GEO_DIVISIONS;
+  const cities = o.cities || GEO_CITIES;
+  const pool = divisions.map(function (d) { return 'div:' + d.code; })
+    .concat(cities.map(function (c) { return 'city:' + c.id; }))
+    .filter(function (id) { return exclude.indexOf(id) === -1; });
+  const scored = [];
+  pool.forEach(function (id) {
+    const l = locationOf(id);
+    if (!l) return;
+    const own = foldText(l.name);
+    let rank;
+    if (!query) rank = l.kind === 'division' ? 2 : 3;
+    else if (own.indexOf(query) === 0) rank = 0;
+    else if (own.indexOf(query) !== -1) rank = 1;
+    else if (l.kind === 'division' && l.country === 'US' && foldText(l.code.split('-')[1]) === query) rank = 0;
+    else if (foldText(divisionName(l.division) + ' ' + countryName(l.country)).indexOf(query) !== -1) rank = 2;
+    else return;
+    scored.push({ id: id, l: l, rank: rank + (l.kind === 'division' ? 0 : 0.5) });
+  });
+  scored.sort(function (a, b) { return a.rank - b.rank || a.l.name.localeCompare(b.l.name); });
+  return scored.slice(0, o.limit || 10).map(function (x) {
+    return { value: x.id, label: x.l.name, note: locationNote(x.id) };
+  });
+}
+
+// La vacante o la sede de la empresa está en alguna de las ubicaciones. Una ciudad fuera
+// del catálogo (sin cityId) coincide por nombre dentro de su país.
+function locationMatches(record, ids) {
+  if (!ids || !ids.length) return true;
+  return ids.some(function (id) {
+    const l = locationOf(id);
+    if (!l) return false;
+    if (l.kind === 'division') return record.divisionCode === l.code;
+    if (record.cityId) return record.cityId === l.code;
+    const raw = record.cityRaw || record.city;
+    return !!raw && record.countryCode === l.country && foldText(raw) === foldText(l.name);
+  });
+}
+
+// "Locations: Florida, Medellín" — hasta dos por nombre; con más, la cantidad.
+function locationsChip(ids) {
+  return 'Locations: ' + (ids.length <= 2 ? ids.map(locationLabel).join(', ') : ids.length);
+}
+
+/* Buscador de ubicaciones con chips. Componente de las páginas de listado:
+     renderLocationPicker(container, { selected, onChange, idPrefix, placeholder, emptyHint })
+   Escribir sugiere estados y ciudades de todos los países (searchLocations); Enter o
+   clic agrega la ubicación como chip y limpia el campo, que conserva el foco. La × del
+   chip la quita. La lista flota (floatList), así que no la recorta el cuerpo del modal. */
+function renderLocationPicker(container, options) {
+  if (!container) return null;
+  const opts = options || {};
+  const prefix = opts.idPrefix || 'loc';
+  let selected = (opts.selected || []).slice();
+  let items = [], active = -1;
+
+  function h(s) { return String(s === null || s === undefined ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+
+  container.innerHTML =
+    '<div class="r4-locpick">' +
+      '<input type="search" class="r4-locpick-input" id="' + prefix + '-q" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="' + prefix + '-list" autocomplete="off" placeholder="' + h(opts.placeholder || 'Search a city or state') + '" aria-label="' + h(opts.placeholder || 'Search a city or state') + '">' +
+      '<div class="r4-locpick-list" id="' + prefix + '-list" role="listbox" hidden></div>' +
+      '<div class="r4-locpick-chips" id="' + prefix + '-chips"></div>' +
+    '</div>';
+  const input = container.querySelector('#' + prefix + '-q');
+  const list = container.querySelector('#' + prefix + '-list');
+  const chipsBox = container.querySelector('#' + prefix + '-chips');
+
+  function closeList() { list.innerHTML = ''; list.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); }
+
+  function paintChips() {
+    chipsBox.innerHTML = selected.length
+      ? selected.map(function (id) {
+          return '<span class="r4-locpick-chip" title="' + h(locationNote(id)) + '">' +
+            '<span class="r4-locpick-chip-name">' + h(locationLabel(id)) + '</span>' +
+            '<span class="r4-locpick-chip-note">' + h(locationNote(id)) + '</span>' +
+            '<button type="button" class="op-chip-x" data-unloc="' + h(id) + '" aria-label="Remove ' + h(locationLabel(id)) + '">' +
+              '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>' +
+            '</button></span>';
+        }).join('')
+      : '<p class="r4-locpick-empty">' + h(opts.emptyHint || 'No location chosen.') + '</p>';
+    chipsBox.querySelectorAll('[data-unloc]').forEach(function (b) {
+      b.onclick = function () {
+        selected = selected.filter(function (x) { return x !== b.getAttribute('data-unloc'); });
+        paintChips();
+        if (opts.onChange) opts.onChange(selected.slice());
+        input.focus();
+      };
+    });
+  }
+
+  function pick(it) {
+    if (!it) return;
+    selected.push(it.value);
+    input.value = '';
+    closeList();
+    paintChips();
+    if (opts.onChange) opts.onChange(selected.slice());
+    input.focus();
+  }
+
+  function paint() {
+    const q = input.value;
+    items = foldText(q) ? searchLocations(q, { exclude: selected }) : [];
+    if (active >= items.length) active = items.length - 1;
+    if (!foldText(q)) { closeList(); return; }
+    list.innerHTML = items.length
+      ? items.map(function (it, i) {
+          return '<div role="option" class="op-pickitem r4-locpick-opt" id="' + prefix + '-opt-' + i + '" data-i="' + i + '" aria-selected="' + (i === active) + '">' +
+            '<span class="op-pickitem-label">' + h(it.label) + '</span>' +
+            '<span class="op-option-note">' + h(it.note) + '</span></div>';
+        }).join('')
+      : '<div class="r4-locpick-none">No city or state matches that.</div>';
+    list.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+    if (active >= 0 && items.length) input.setAttribute('aria-activedescendant', prefix + '-opt-' + active); else input.removeAttribute('aria-activedescendant');
+    list.querySelectorAll('[data-i]').forEach(function (el) {
+      el.onmouseenter = function () { active = Number(el.getAttribute('data-i')); paint(); };
+      el.onmousedown = function (e) { e.preventDefault(); pick(items[Number(el.getAttribute('data-i'))]); };
+    });
+    floatList(input, list, { close: closeList });
+    if (active >= 0) keepOptionVisible(list, list.querySelector('[data-i="' + active + '"]'));
+  }
+
+  input.oninput = function () { active = 0; paint(); };
+  input.onfocus = paint;
+  input.onblur = function () { setTimeout(closeList, 120); };
+  input.onkeydown = function (e) {
+    if (e.key === 'ArrowDown') { e.preventDefault(); if (list.hidden) paint(); active = Math.min(items.length - 1, active + 1); paint(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(0, active - 1); paint(); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (items[active] && !list.hidden) pick(items[active]); }
+    else if (e.key === 'Escape' && !list.hidden) { e.stopPropagation(); closeList(); }
+  };
+
+  paintChips();
+  return {
+    getValue: function () { return selected.slice(); },
+    setValue: function (v) { selected = (v || []).slice(); paintChips(); }
+  };
 }
 const SALARY_PERIODS = { hour: 'hour', month: 'month', year: 'year' };
 function moneyShort(n, currency) {
