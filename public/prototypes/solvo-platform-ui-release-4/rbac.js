@@ -1922,13 +1922,35 @@ function openScrapePopup(options) {
       termIds: state.positionIds.length ? usedTerms().map(function (t) { return t.id; }) : [],
       windowDays: trigger.windowDays || 1, serviceIds: services(),
       progress: { searched: 0, toSearch: searchCount(), found: 0, analyzed: 0, viable: 0 },
-      // `simulate`: el prototipo avanza la solicitud con el tiempo transcurrido (página Requests).
-      vacancyIds: [], status: 'queued', simulate: true
+      vacancyIds: [], status: 'queued'
     };
+    // Una empresa que no está en el catálogo se registra al enviar la solicitud, para que la
+    // búsqueda se siga desde su ficha.
+    if (!req.companyId) {
+      var slots = creatorAssignment();
+      var created = registerCreatedCompany({
+        id: 'comp-new-' + Date.now().toString(36),
+        name: req.companyName || req.domain, domain: req.domain,
+        website: req.domain ? 'https://' + req.domain : null,
+        industry: '', industryCode: null, countryCode: req.country, country: countryName(req.country),
+        divisionCode: null, city: null, location: '', phone: null,
+        entityState: 'detected', companyType: null, triggerIds: [trigger.id],
+        type: 'prospect', pipelineStage: 'lead',
+        lastContactedAt: null, lastScrapedAt: null, isResearched: false, researchedAt: null, lastResearchAt: null,
+        icpScore: null, leadSignals: [], leadSummary: null, qualifiedAt: null, contactsSearchedAt: null,
+        isExcluded: false, exclusionReason: null, sizeEmployees: null, revenueUsd: null, yearFounded: null,
+        comercialId: slots.comercialId, sdrId: slots.sdrId, coordinatorId: slots.coordinatorId, contactsCount: 0,
+        createdAt: new Date().toISOString().slice(0, 10), lastExportedBy: null, lastExportedAt: null, exportCount: 0
+      });
+      req.companyId = created.id;
+    }
     addRequest(req);
     close();
     showToast('Search started.', 'success');
-    onSent(req);
+    // Desde la ficha de la empresa se queda en la ficha; desde Open Positions o Companies lleva a
+    // la pestaña Positions de la ficha, donde se sigue la búsqueda.
+    if (options.onSent) onSent(req);
+    else window.location.href = 'company-detail.html?id=' + encodeURIComponent(req.companyId) + '&tab=positions';
   };
 
   render();
@@ -4149,7 +4171,7 @@ const R4_SEED_VERSION = '5';
 (function resetStaleConfig() {
   try {
     if (localStorage.getItem('r4SeedVersion') !== R4_SEED_VERSION) {
-      ['r4Triggers', 'r4Services', 'r4Terms', 'r4Roles', 'r4Prompts', 'r4Outreach', 'r4Requests', 'r4Positions', 'r4Geo', 'r4Rules', 'r4ManualRuns']
+      ['r4Triggers', 'r4Services', 'r4Terms', 'r4Roles', 'r4Prompts', 'r4Outreach', 'r4Requests', 'r4CreatedCompanies', 'r4Positions', 'r4Geo', 'r4Rules', 'r4ManualRuns']
         .forEach(function (k) { localStorage.removeItem(k); });
       localStorage.setItem('r4SeedVersion', R4_SEED_VERSION);
     }
@@ -4682,6 +4704,18 @@ function addRequest(req) {
   MOCK_REQUESTS.unshift(req);
   saveRequests();
   return req;
+}
+// Empresas creadas en el prototipo (New company o Search Positions con una empresa que no está
+// en el catálogo): se guardan para que su ficha abra desde otra página.
+const CREATED_COMPANIES = engineLoad('r4CreatedCompanies', []);
+CREATED_COMPANIES.forEach(function (c) {
+  if (!MOCK_COMPANIES.some(function (x) { return x.id === c.id; })) MOCK_COMPANIES.push(c);
+});
+function registerCreatedCompany(company) {
+  if (!MOCK_COMPANIES.some(function (x) { return x.id === company.id; })) MOCK_COMPANIES.push(company);
+  CREATED_COMPANIES.push(company);
+  engineSave('r4CreatedCompanies', CREATED_COMPANIES);
+  return company;
 }
 function getVisibleRequests() {
   if (canViewAll()) return MOCK_REQUESTS.slice();

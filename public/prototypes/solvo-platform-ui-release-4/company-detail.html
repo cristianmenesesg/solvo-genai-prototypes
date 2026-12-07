@@ -4,11 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Company - Solvo Platform</title>
-  <link rel="stylesheet" href="tokens.css?v=20261125b" />
-  <link rel="stylesheet" href="theme.css?v=20261125b" />
-  <link rel="stylesheet" href="styles.css?v=20261125b">
-  <link rel="stylesheet" href="r4-company.css?v=20261125b">
-  <script src="theme.js?v=20261125b"></script>
+  <link rel="stylesheet" href="tokens.css?v=20261207a" />
+  <link rel="stylesheet" href="theme.css?v=20261207a" />
+  <link rel="stylesheet" href="styles.css?v=20261207a">
+  <link rel="stylesheet" href="r4-company.css?v=20261207a">
+  <script src="theme.js?v=20261207a"></script>
 </head>
 <body>
   <header class="mobile-header">
@@ -419,7 +419,7 @@
 
   <!-- Toast Container -->
 
-  <script src="rbac.js?v=20261127a"></script>
+  <script src="rbac.js?v=20261207a"></script>
   <script>
     /* ------------------------------------------------------------------------
        Company — detalle de una empresa (?id= y ?tab=).
@@ -775,12 +775,19 @@
       document.getElementById('cdPositionsTitle').textContent =
         pos.total + ' position' + (pos.total === 1 ? '' : 's') + ' · ' + pos.viable + ' remote viable';
 
+      // La última búsqueda a pedido de la empresa, con su estado: acá llega quien la pide desde
+      // Open Positions o Companies.
+      const last = companyRequests('trg-on-demand')[0];
+      const searchLine = last
+        ? '<p class="cd4-lastsearch">On-demand search requested ' + esc(shortAgo(last.at)) + ' ' + stateBadge(REQUEST_STATUS, last.status) + '</p>'
+        : '';
       const el = document.getElementById('cdPositions');
       if (!rows.length) {
-        el.innerHTML = '<p class="vd-empty">No positions yet.</p>';
+        el.innerHTML = searchLine + '<p class="vd-empty">' +
+          (last && (last.status === 'queued' || last.status === 'running') ? 'No positions yet. They appear here as the search finds them.' : 'No positions yet.') + '</p>';
         return;
       }
-      el.innerHTML = rows.map(function (v) {
+      el.innerHTML = searchLine + rows.map(function (v) {
         // Fuentes: cada servicio que trajo el aviso, con el término y la fecha. Un aviso con
         // varias fuentes sigue siendo un solo registro.
         const sources = (v.sources || []).map(function (src) {
@@ -1035,7 +1042,9 @@
       document.getElementById('tab-' + tabId).classList.add('active');
     }
 
-    function scrapeThisCompany() { openScrapePopup({ company: company, onSent: renderSpec }); }
+    function scrapeThisCompany() {
+      openScrapePopup({ company: company, onSent: function () { renderSpec(); renderPositions(); } });
+    }
 
     function renderAll() {
       renderHead();
