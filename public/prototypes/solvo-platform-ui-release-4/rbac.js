@@ -4249,7 +4249,7 @@ const ENGINE_SERVICES_SEED = [
 // Settings escribe aquí; borrar las claves r4* devuelve el prototipo al seed.
 // Versión del seed: al cambiarla, la configuración guardada en el navegador se
 // descarta y se vuelve al seed, para que nadie quede viendo una configuración vieja.
-const R4_SEED_VERSION = '6';
+const R4_SEED_VERSION = '7';
 (function resetStaleConfig() {
   try {
     if (localStorage.getItem('r4SeedVersion') !== R4_SEED_VERSION) {
@@ -4436,7 +4436,7 @@ const ENGINE_PROMPTS_SEED = (function buildPrompts() {
       text: 'Assign each person a role from the decision-maker roles table and its level. Discard people outside the areas of the company openings, unless the role is general management.' });
     list.forEach(function (p, pi) {
       out.push({ id: 'prm-' + c.code.toLowerCase() + '-' + (pi + 1), country: c.code, serviceId: p.svc, name: p.name,
-        model: 'gpt-4.1-mini', text: p.text, updatedDays: 3 + ((ci * 3 + pi * 5) % 24), updatedBy: 'uuid-staff-005' });
+        model: 'gpt-4.1-mini', text: p.text, version: 1 + ((ci + pi * 2) % 4), updatedDays: 3 + ((ci * 3 + pi * 5) % 24), updatedBy: 'uuid-staff-005' });
     });
   });
   return out;

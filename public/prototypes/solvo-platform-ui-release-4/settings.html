@@ -4,10 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Settings - Solvo Platform</title>
-  <link rel="stylesheet" href="tokens.css?v=20261207e" />
-  <link rel="stylesheet" href="theme.css?v=20261207e" />
-  <link rel="stylesheet" href="styles.css?v=20261207e">
-  <link rel="stylesheet" href="r4-config.css?v=20261207e">
+  <link rel="stylesheet" href="tokens.css?v=20261207f" />
+  <link rel="stylesheet" href="theme.css?v=20261207f" />
+  <link rel="stylesheet" href="styles.css?v=20261207f">
+  <link rel="stylesheet" href="r4-config.css?v=20261207f">
   <style>
     .settings-layout { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
     .settings-content { flex: 1; min-width: 320px; }
@@ -60,7 +60,7 @@
       .sc-body { padding-left: 0; }
     }
   </style>
-  <script src="theme.js?v=20261207e"></script>
+  <script src="theme.js?v=20261207f"></script>
 </head>
 <body>
   <!-- Mobile Header -->
@@ -358,7 +358,7 @@
   </div>
   <div class="toast-container" id="toastContainer"></div>
 
-  <script src="rbac.js?v=20261207e"></script>
+  <script src="rbac.js?v=20261207f"></script>
   <script>
     /* ------------------------------------------------------------------------
        Settings — Configuración del motor (solo Administrador; requireAdmin()).
@@ -375,7 +375,7 @@
        · ENGINE_TERMS ............ engineSave('r4Terms')
        · DECISION_ROLES .......... engineSave('r4Roles')
        · ENGINE_PROMPTS .......... engineSave('r4Prompts') — país, servicio de análisis,
-                                    nombre, modelo y texto; sin versiones.
+                                    nombre, modelo, texto y versión, que sube sola con cada guardado.
        · OUTREACH_SCHEDULES ...... engineSave('r4Outreach')
        · POSITIONS_CATALOG + POSITION_AREAS y la geografía (ENGINE_COUNTRIES,
          GEO_DIVISIONS, GEO_CITIES) no tienen clave en rbac.js: esta página los guarda
@@ -1480,7 +1480,7 @@
             '<div class="r4-promptrow"><button type="button" class="r4-promptmain" onclick="openPromptModal(\'' + c.code + '\', \'' + p.id + '\')">' +
               '<span class="r4-promptname">' + esc(p.name) + '</span>' +
               '<span class="r4-chip is-plain">' + esc(promptService(p.serviceId).name) + '</span>' +
-              '<span class="r4-cellsub">' + esc(p.model) + ' · updated ' + daysAgoLabel(p.updatedDays) + ' by ' + esc(memberName(p.updatedBy)) + '</span></button>' +
+              '<span class="r4-cellsub">' + esc(p.model) + ' · v' + (p.version || 1) + ' · updated ' + daysAgoLabel(p.updatedDays) + ' by ' + esc(memberName(p.updatedBy)) + '</span></button>' +
               '<button type="button" class="r4-linkbtn" title="Copy the prompt text" onclick="copyPrompt(\'' + p.id + '\')">Copy</button></div>').join('') + '</div>'
             : '<div class="r4-citylist-empty">No prompts in ' + esc(c.name) + '. A service that processes something from ' + esc(c.name) + ' without prompts of its own records an error.</div>') +
           '</div>';
@@ -1516,8 +1516,8 @@
       if (!f.name) return modalErr('The name is required.');
       if (!f.text) return modalErr('The prompt text is required.');
       if (promptsOf(code, f.serviceId).some(x => x.id !== id && fold(x.name) === fold(f.name))) return modalErr(countryName(code) + ' already has a ' + promptService(f.serviceId).name + ' prompt with that name.');
-      if (id) Object.assign(ENGINE_PROMPTS.find(x => x.id === id), f, { updatedDays: 0, updatedBy: user.id });
-      else ENGINE_PROMPTS.push(Object.assign({ id: nextPromptId(code), country: code, updatedDays: 0, updatedBy: user.id }, f));
+      if (id) { const cur = ENGINE_PROMPTS.find(x => x.id === id); Object.assign(cur, f, { version: (cur.version || 1) + 1, updatedDays: 0, updatedBy: user.id }); }
+      else ENGINE_PROMPTS.push(Object.assign({ id: nextPromptId(code), country: code, version: 1, updatedDays: 0, updatedBy: user.id }, f));
       promptOpen[code] = true;
       savePrompts(); closeCfgModal(); renderPrompts();
       showToast(f.name + (id ? ' saved' : ' created') + ' for ' + countryName(code), 'success');
