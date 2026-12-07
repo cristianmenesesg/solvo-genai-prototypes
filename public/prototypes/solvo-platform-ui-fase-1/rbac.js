@@ -3104,6 +3104,9 @@ function renderShellPicker(containerId, options) {
   const valueEl = document.getElementById(containerId + '-value');
   const search = withSearch ? document.getElementById(containerId + '-search') : null;
   const list = document.getElementById(containerId + '-list');
+  // Deshabilitado: el botón no abre la lista y el motivo se lee en un tooltip (data-tooltip,
+  // patrón del design system de Platform) y, para lectores de pantalla, en aria-describedby.
+  let disabled = false;
 
   function label() {
     // `summary(value)` reemplaza la lectura por defecto cuando el selector la necesita propia.
@@ -3154,6 +3157,7 @@ function renderShellPicker(containerId, options) {
   }
   toggle.onclick = function (e) {
     e.stopPropagation();
+    if (disabled) return;
     if (wrap.classList.contains('open')) { close(); return; }
     wrap.classList.add('open');
     toggle.setAttribute('aria-expanded', 'true');
@@ -3169,9 +3173,32 @@ function renderShellPicker(containerId, options) {
 
   label();
 
+  // setDisabled(flag, reason): solo actúa cuando cambia, así repintar el listado no cierra
+  // una lista abierta.
+  function setDisabled(flag, reason) {
+    flag = !!flag;
+    if (flag === disabled) return;
+    disabled = flag;
+    if (disabled) close();
+    wrap.classList.toggle('is-disabled', disabled);
+    toggle.setAttribute('aria-disabled', String(disabled));
+    let why = document.getElementById(containerId + '-why');
+    if (disabled && reason) {
+      wrap.setAttribute('data-tooltip', reason);
+      if (!why) { why = document.createElement('span'); why.id = containerId + '-why'; why.className = 'sr-only'; wrap.appendChild(why); }
+      why.textContent = reason;
+      toggle.setAttribute('aria-describedby', why.id);
+    } else {
+      wrap.removeAttribute('data-tooltip');
+      toggle.removeAttribute('aria-describedby');
+      if (why) why.remove();
+    }
+  }
+
   return {
     getValue: function () { return value.slice(); },
     setValue: function (v) { value = (v || []).slice(); if (wrap.classList.contains('open')) paint(); else label(); },
+    setDisabled: setDisabled,
     close: function () { close(); }
   };
 }

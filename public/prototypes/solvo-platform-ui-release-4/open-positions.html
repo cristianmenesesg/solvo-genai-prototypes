@@ -4,11 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Open Positions - Solvo Platform</title>
-  <link rel="stylesheet" href="tokens.css?v=20261207c" />
-  <link rel="stylesheet" href="theme.css?v=20261207c" />
-  <link rel="stylesheet" href="styles.css?v=20261207c">
-  <link rel="stylesheet" href="r4-lists.css?v=20261207c">
-  <script src="theme.js?v=20261207c"></script>
+  <link rel="stylesheet" href="tokens.css?v=20261207d" />
+  <link rel="stylesheet" href="theme.css?v=20261207d" />
+  <link rel="stylesheet" href="styles.css?v=20261207d">
+  <link rel="stylesheet" href="r4-lists.css?v=20261207d">
+  <script src="theme.js?v=20261207d"></script>
 </head>
 <body>
   <!-- Mobile Header -->
@@ -57,6 +57,7 @@
             <div id="pickCompany"></div>
             <div id="pickPosition"></div>
             <div id="pickCountry"></div>
+            <div id="pickLocation"></div>
           </div>
         </div>
 
@@ -127,7 +128,7 @@
     </div>
   </div>
 
-  <script src="rbac.js?v=20261207c"></script>
+  <script src="rbac.js?v=20261207d"></script>
   <script>
     /* ------------------------------------------------------------------------
        Open Positions — listado de vacantes (antes "Vacancies").
@@ -169,14 +170,15 @@
                     países de contratación son otro universo de trabajo; la × del chip
                     sí lo lleva al neutro, que es como se ven todos. El selector rápido
                     de la barra es este mismo criterio.
-         Locations  criterio `locations` con renderLocationPicker() (rbac 20.14): un
-                    buscador de estados, provincias y ciudades de cualquier país, que
-                    se eligen como chips ('div:US-FL', 'city:co-medellin'). [] = neutro,
-                    sin chip. Recorta por inclusión: la vacante queda si está en alguna
-                    de las ubicaciones (división por divisionCode, ciudad por cityId; la
-                    ciudad fuera del catálogo, `cityRaw`, coincide por nombre en su
-                    país). Elegir una ubicación de un país que el criterio de país no
-                    incluye suma ese país; al quitar un país se sueltan sus ubicaciones.
+         Locations  criterio multi `locations` (rbac 20.14): estados, provincias y
+                    ciudades de los países elegidos en Country (todos si no hay ninguno),
+                    con buscador; también es el selector de la barra, al lado de País,
+                    con desplegable y buscador. Valor: 'div:US-FL', 'city:co-medellin';
+                    [] = neutro, sin chip. Recorta por inclusión: la vacante queda si está
+                    en alguna (división por divisionCode, ciudad por cityId; la ciudad
+                    fuera del catálogo, `cityRaw`, coincide por nombre en su país). Al
+                    quitar un país se sueltan sus ubicaciones; las opciones del selector
+                    de la barra se rehacen con cada cambio de país.
          Salario    USD anual primero (filtro, orden y export como antes); el publicado,
                     con su moneda y periodo, con menos jerarquía cuando no es USD/año.
          Export     las filas de rbac (buildVacancyExportRows) se extienden acá, una
@@ -316,8 +318,10 @@
         test: function (vac, v) { return v.indexOf(vac.countryCode) !== -1; }
       },
       {
-        key: 'locations', group: 'Location', label: 'Locations', type: 'locations', def: [], neutral: [],
-        hint: 'States, provinces and cities of any country. Choosing one from a country that is not selected adds that country.',
+        key: 'locations', group: 'Location', label: 'Locations', type: 'multi', def: [], neutral: [],
+        searchable: true, searchPlaceholder: 'Search city or state',
+        hint: 'States, provinces and cities of the selected countries.',
+        options: function () { return locationItems(countriesIn(draft)); },
         chip: function (v) { return locationsChip(v); },
         test: function (vac, v) { return locationMatches(vac, v); }
       },
@@ -610,18 +614,6 @@
       });
     }
 
-    // Elegir una ubicación de un país que el criterio no incluye suma ese país. Con el
-    // criterio en neutro (todos los países) no hace falta.
-    function addLocationCountries(filters) {
-      const cur = filters.country || [];
-      if (!cur.length) return;
-      (filters.locations || []).forEach(function (id) {
-        const cc = locationCountry(id);
-        if (cc && cur.indexOf(cc) === -1) cur.push(cc);
-      });
-      filters.country = cur;
-    }
-
     function defaultFor(f) {
       if (Array.isArray(f.def)) return f.def.slice();
       // Un default que es objeto se clona: compartir la referencia haría que limpiar
@@ -659,7 +651,7 @@
     }
 
     function isNeutral(f, v) {
-      if (f.type === 'multi' || f.type === 'search' || f.type === 'locations') return !v || !v.length;
+      if (f.type === 'multi' || f.type === 'search') return !v || !v.length;
       if (f.type === 'text') return !v;
       if (f.type === 'daterange') return !v || v === 'all';
       if (f.type === 'dm') return !v || (v.mode === 'all' && !(v.roles || []).length);
@@ -833,6 +825,10 @@
 
     // --- Render del listado ---------------------------------------------------
     function render() {
+      if (shellPickers.locations) {
+        shellPickers.locations.setItems(locationItems(countriesIn(state.filters)));
+        shellPickers.locations.setValue(state.filters.locations);
+      }
       const all = sortResults(getVisibleVacancies().filter(matches));
       const pages = Math.max(1, Math.ceil(all.length / PAGE_SIZE));
       if (state.page > pages) state.page = pages;
@@ -976,7 +972,7 @@
       visibleFilters().forEach(function (f) {
         const v = state.filters[f.key];
         if (isNeutral(f, v)) return;
-        if ((f.type === 'multi' || f.type === 'search' || f.type === 'locations') && (!v || !v.length)) return;
+        if ((f.type === 'multi' || f.type === 'search') && (!v || !v.length)) return;
         if (f.type === 'text' && !v) return;
         const text = f.chip(v);
         if (text) chips.push({ key: f.key, text: text });
@@ -1077,7 +1073,7 @@
       // País: el mismo criterio que el popup. Con uno o dos países elegidos el selector
       // los nombra; con más, los cuenta.
       shellPickers.country = renderShellPicker('pickCountry', {
-        icon: SHELL_ICONS.location,
+        icon: SHELL_ICONS.country,
         allLabel: 'All countries',
         plural: 'countries',
         search: false,
@@ -1086,6 +1082,17 @@
         onChange: function (v) { applyQuick('country', v); }
       });
       nameCountries();
+
+      // Locations: estados y ciudades de los países elegidos; render() rehace las opciones.
+      shellPickers.locations = renderShellPicker('pickLocation', {
+        icon: SHELL_ICONS.location,
+        allLabel: 'All locations',
+        plural: 'locations',
+        searchPlaceholder: 'Search city or state',
+        items: locationItems(countriesIn(state.filters)),
+        value: state.filters.locations,
+        onChange: function (v) { applyQuick('locations', v); }
+      });
     }
 
     // renderShellPicker cuenta a partir de dos ("2 countries"); para el default, que son
@@ -1105,7 +1112,7 @@
     }
 
     function syncShellPickers() {
-      ['company', 'position', 'country'].forEach(function (k) {
+      ['company', 'position', 'country', 'locations'].forEach(function (k) {
         if (shellPickers[k]) shellPickers[k].setValue(state.filters[k]);
       });
     }
@@ -1120,6 +1127,7 @@
       });
       activeCategory = typeof key === 'string' ? key : (activeCategory || visibleFilters()[0].key);
       Object.keys(pickQuery).forEach(function (k) { delete pickQuery[k]; });
+      Object.keys(panelFilterQuery).forEach(function (k) { delete panelFilterQuery[k]; });
       pickFocus = null;
       document.getElementById('filterModal').classList.add('open');
       renderModal();
@@ -1197,6 +1205,9 @@
 
     const ICON_X = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>';
 
+    // Lo escrito en el buscador de un criterio `searchable`, por criterio.
+    const panelFilterQuery = {};
+
     function renderPanel(f) {
       const panel = document.getElementById('modalPanel');
       if (!f) { panel.innerHTML = ''; return; }
@@ -1204,9 +1215,7 @@
       const opts = filterOptions(f);
 
       let body = '';
-      if (f.type === 'locations') {
-        body = '<div id="panelLocations"></div>';
-      } else if (f.type === 'text') {
+      if (f.type === 'text') {
         body = '<input type="text" class="op-states-search" id="panelText" placeholder="' + esc(f.placeholder || '') +
           '" value="' + esc(v || '') + '" style="max-width:420px;">';
       } else if (f.type === 'dm') {
@@ -1260,7 +1269,12 @@
         '<div class="op-hint">A custom range replaces the preset above. Leave “To” empty to reach today.</div>';
       } else {
         const isMulti = f.type === 'multi';
-        body = '<div class="op-options' + (f.cols === 1 ? ' one-col' : '') + '">' + opts.map(function (o) {
+        body = (f.searchable
+            ? '<input type="search" class="op-states-search op-panel-search" id="panelFilter" autocomplete="off" placeholder="' + esc(f.searchPlaceholder || 'Search') +
+              '" aria-label="' + esc(f.searchPlaceholder || 'Search') + '" value="' + esc(panelFilterQuery[f.key] || '') + '">' +
+              (opts.length ? '<p class="op-options-empty" hidden>Nothing matches that.</p>' : '<p class="op-options-empty">The selected countries have no locations.</p>')
+            : '') +
+          '<div class="op-options' + (f.cols === 1 ? ' one-col' : '') + '">' + opts.map(function (o) {
           const checked = isMulti ? (v || []).indexOf(o.value) !== -1 : v === o.value;
           return '<label class="op-option' + (checked ? ' is-checked' : '') + '">' +
             '<input type="' + (isMulti ? 'checkbox' : 'radio') + '" name="opt-' + f.key + '" value="' + esc(o.value) + '"' + (checked ? ' checked' : '') + '>' +
@@ -1270,7 +1284,7 @@
         }).join('') + '</div>';
       }
 
-      const canSelectAll = f.type === 'multi' && opts.length > 2 && (!v || v.length < opts.length) && f.key !== 'country';
+      const canSelectAll = f.type === 'multi' && opts.length > 2 && (!v || v.length < opts.length) && f.key !== 'country' && !f.searchable;
       panel.innerHTML =
         '<div class="op-panel-head">' +
           '<div class="op-panel-heading">' +
@@ -1283,19 +1297,11 @@
           '</div>' +
         '</div>' + body;
 
-      if (f.type === 'locations') {
-        renderLocationPicker(document.getElementById('panelLocations'), {
-          idPrefix: 'opLoc',
-          selected: v || [],
-          emptyHint: 'All locations of the selected countries.',
-          onChange: function (ids) {
-            draft.locations = ids;
-            addLocationCountries(draft);
-            renderRail();
-            renderModalChips();
-          }
-        });
-        setTimeout(function () { const q = document.getElementById('opLoc-q'); if (q) q.focus(); }, 0);
+      // Buscador del criterio: filtra sin repintar y conserva lo escrito entre repintados.
+      const filter = document.getElementById('panelFilter');
+      if (filter) {
+        filterPanelOptions(panel, filter.value);
+        filter.oninput = function () { panelFilterQuery[f.key] = filter.value; filterPanelOptions(panel, filter.value); };
       }
 
       const clear = document.getElementById('panelClear');
@@ -1312,8 +1318,7 @@
       const dmNone = document.getElementById('dmNone');
       if (dmNone) dmNone.onclick = function () { draft[f.key] = { mode: 'with', roles: [] }; renderModal(); };
 
-      // El buscador de ubicaciones cablea sus propios controles.
-      if (f.type !== 'locations') panel.querySelectorAll('input[type="checkbox"], input[type="radio"]').forEach(function (input) {
+      panel.querySelectorAll('input[type="checkbox"], input[type="radio"]').forEach(function (input) {
         input.onchange = function () {
           if (f.type === 'multi') {
             draft[f.key] = Array.prototype.slice.call(panel.querySelectorAll('input:checked')).map(function (i) { return i.value; });

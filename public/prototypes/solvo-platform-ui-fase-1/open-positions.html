@@ -4,10 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Open Positions - Solvo Platform</title>
-  <link rel="stylesheet" href="tokens.css?v=20261125b" />
-  <link rel="stylesheet" href="theme.css?v=20261125b" />
-  <link rel="stylesheet" href="styles.css?v=20261125b">
-  <script src="theme.js?v=20261125b"></script>
+  <link rel="stylesheet" href="tokens.css?v=20261207a" />
+  <link rel="stylesheet" href="theme.css?v=20261207a" />
+  <link rel="stylesheet" href="styles.css?v=20261207a">
+  <script src="theme.js?v=20261207a"></script>
 </head>
 <body>
   <!-- Mobile Header -->
@@ -127,7 +127,7 @@
     </div>
   </div>
 
-  <script src="rbac.js?v=20261127a"></script>
+  <script src="rbac.js?v=20261207a"></script>
   <script>
     /* ------------------------------------------------------------------------
        Open Positions — listado de vacantes (antes "Vacancies").
@@ -578,7 +578,23 @@
       visibleFilters().forEach(function (f) {
         if (Array.isArray(f.neutral) && (!target[f.key] || !target[f.key].length)) { target[f.key] = f.neutral.slice(); changed = true; }
       });
+      // US states solo aplica con United States como único país: con otro país se sueltan
+      // los estados elegidos (ver usStatesOn).
+      if (!usStatesOn(target) && target.state && target.state.length) { target.state = []; changed = true; }
       return changed;
+    }
+
+    // «US states» está disponible solo cuando United States es el único país elegido. Con
+    // España u otro país, el selector de la barra y el criterio del popup se deshabilitan y
+    // el motivo se muestra en un tooltip.
+    const US_STATES_HINT = 'Available only when United States is the only country selected.';
+    function usStatesOn(filters) {
+      const c = filters.country || [];
+      return c.length === 1 && c[0] === 'US';
+    }
+    function syncUsStates() {
+      if (settleFilters(state.filters)) syncShellPickers();
+      if (shellPickers.state) shellPickers.state.setDisabled(!usStatesOn(state.filters), US_STATES_HINT);
     }
 
     function isNeutral(f, v) {
@@ -740,6 +756,7 @@
 
     // --- Render del listado ---------------------------------------------------
     function render() {
+      syncUsStates();
       const all = sortResults(getVisibleVacancies().filter(matches));
       const pages = Math.max(1, Math.ceil(all.length / PAGE_SIZE));
       if (state.page > pages) state.page = pages;
@@ -963,6 +980,7 @@
         value: state.filters.state,
         onChange: function (v) { applyQuick('state', v); }
       });
+      shellPickers.state.setDisabled(!usStatesOn(state.filters), US_STATES_HINT);
     }
 
     function syncShellPickers() {
@@ -1015,6 +1033,7 @@
     }
 
     function renderModal() {
+      if (!usStatesOn(draft)) draft.state = [];
       const list = visibleFilters();
       if (!list.some(function (f) { return f.key === activeCategory; })) activeCategory = list[0].key;
 
@@ -1023,7 +1042,9 @@
       list.forEach(function (f) {
         if (f.group !== group) { group = f.group; rail += '<div class="op-rail-group">' + esc(group) + '</div>'; }
         const n = draftCount(f);
-        rail += '<button type="button" class="op-rail-item' + (f.key === activeCategory ? ' is-active' : '') + '" data-cat="' + f.key + '">' +
+        const off = f.key === 'state' && !usStatesOn(draft);
+        rail += '<button type="button" class="op-rail-item' + (f.key === activeCategory ? ' is-active' : '') + (off ? ' is-disabled' : '') + '" data-cat="' + f.key + '"' +
+          (off ? ' aria-disabled="true" title="' + esc(US_STATES_HINT) + '"' : '') + '>' +
           esc(f.label) + (n ? '<span class="op-rail-badge">' + n + '</span>' : '') + '</button>';
       });
       document.getElementById('modalRail').innerHTML = rail;
@@ -1135,6 +1156,14 @@
             (draftCount(f) ? '<button type="button" class="op-panel-clear" id="panelClear">Clear</button>' : '') +
           '</div>' +
         '</div>' + body;
+
+      // US states sin United States como único país: se ve, pero no se puede marcar.
+      if (f.key === 'state' && !usStatesOn(draft)) {
+        panel.querySelectorAll('#panelAll, #panelClear').forEach(function (b) { b.remove(); });
+        panel.querySelectorAll('.op-option').forEach(function (o) { o.classList.add('is-disabled'); });
+        panel.querySelectorAll('input').forEach(function (i) { i.disabled = true; });
+        panel.querySelector('.op-panel-heading').insertAdjacentHTML('beforeend', '<p class="op-panel-off" role="note">' + esc(US_STATES_HINT) + '</p>');
+      }
 
       const clear = document.getElementById('panelClear');
       if (clear) clear.onclick = function () { draft[f.key] = neutralFor(f); renderModal(); };

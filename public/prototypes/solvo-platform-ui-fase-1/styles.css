@@ -6100,3 +6100,42 @@ html:has(.assign-popup-overlay) {
 [data-theme='dark'] .op-card-title:hover,
 [data-theme='dark'] .op-cname:hover,
 [data-theme='dark'] .pr-name:hover { color: var(--color-secondary-200); }
+
+/* ---- Filtro no disponible («US states» sin United States como único país) ----------
+   El selector de la barra se ve atenuado y no abre; el motivo aparece en un tooltip
+   (patrón .tooltip del design system de Platform: data-tooltip + ::after) al pasar el
+   cursor o al llegar con el teclado. En el popup, el criterio queda atenuado en la lista
+   y su panel muestra el motivo con las casillas deshabilitadas. */
+.op-states.is-disabled .op-states-toggle { opacity: 0.55; cursor: not-allowed; }
+.op-states[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  right: 0;
+  z-index: var(--z-tooltip);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--bg-inverse);
+  color: var(--text-inverse);
+  box-shadow: var(--shadow-md);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--transition-fast);
+}
+.op-states[data-tooltip]:hover::after,
+.op-states[data-tooltip]:focus-within::after { opacity: 1; }
+.op-rail-item.is-disabled { color: var(--text-muted); }
+.op-option.is-disabled { opacity: 0.55; cursor: not-allowed; }
+.op-panel-off {
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--bg-muted);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+@media (prefers-reduced-motion: reduce) {
+  .op-states[data-tooltip]::after { transition: none; }
+}

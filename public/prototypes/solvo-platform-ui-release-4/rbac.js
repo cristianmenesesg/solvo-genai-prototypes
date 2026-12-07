@@ -3270,7 +3270,7 @@ MOCK_VACANCIES.push(
 // `search: false` lo deja sin buscador interno, para listas cortas.
 function renderShellPicker(containerId, options) {
   const opts = options || {};
-  const items = opts.items || [];
+  let items = opts.items || [];
   const withSearch = opts.search !== false;
   const container = document.getElementById(containerId);
   if (!container) return null;
@@ -3312,9 +3312,10 @@ function renderShellPicker(containerId, options) {
   function emit() { if (opts.onChange) opts.onChange(value.slice()); }
 
   function paint() {
-    const q = search ? (search.value || '').toLowerCase() : '';
+    // Sin tildes ni mayúsculas: "medellin" encuentra Medellín.
+    const q = search ? foldText(search.value) : '';
     const shown = items.filter(function (i) {
-      return !q || i.label.toLowerCase().indexOf(q) !== -1 || String(i.note || '').toLowerCase().indexOf(q) !== -1;
+      return !q || foldText(i.label).indexOf(q) !== -1 || foldText(i.note).indexOf(q) !== -1;
     });
     list.innerHTML = shown.length
       ? shown.map(function (i) {
@@ -3364,6 +3365,8 @@ function renderShellPicker(containerId, options) {
   return {
     getValue: function () { return value.slice(); },
     setValue: function (v) { value = (v || []).slice(); if (wrap.classList.contains('open')) paint(); else label(); },
+    // Opciones que dependen de otro criterio (Locations según Country).
+    setItems: function (list) { items = (list || []).slice(); if (wrap.classList.contains('open')) paint(); else label(); },
     close: function () { close(); }
   };
 }
@@ -3453,6 +3456,7 @@ function renderShellSearchbox(containerId, options) {
 const SHELL_ICONS = {
   company: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"></path><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"></path><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"></path><path d="M10 6h4"></path><path d="M10 10h4"></path><path d="M10 14h4"></path></svg>',
   position: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="14" x="2" y="6" rx="2"></rect><path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path></svg>',
+  country: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M2 12h20"></path><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>',
   location: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"></path><circle cx="12" cy="10" r="3"></circle></svg>'
 };
 
@@ -4065,7 +4069,7 @@ function bookingFunnel(days) {
    20.12 SOLICITUDES ............. MOCK_REQUESTS (A pedido e Investigación a pedido)
    20.13 ETIQUETAS Y HELPERS ..... countryName, triggerName, serviceName, salary…
    20.14 UBICACIONES ............. locationOf, searchLocations, locationMatches,
-                                   renderLocationPicker (filtro Locations)
+                                   locationItems (filtro Locations)
 
    Estado editable en localStorage: `r4Triggers`, `r4Services`, `r4Terms`,
    `r4Roles`, `r4Prompts`, `r4Outreach`, `r4Requests` (ver engineLoad/engineSave).
@@ -4777,7 +4781,7 @@ function placeLabel(record, withCountry) {
      locationNote(id)          → "State · United States", "Antioquia · Colombia"
      searchLocations(q, opts)  → [{ value, label, note }] — opts: { exclude, divisions, cities, limit }
      locationMatches(rec, ids) → la vacante o la sede está en alguna de las ubicaciones
-     renderLocationPicker(container, opts) — buscador con sugerencias + chips (abajo) */
+     locationItems(countries)  → opciones del selector y del criterio Locations */
 function foldText(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim(); }
 
 function locationOf(id) {
@@ -4852,101 +4856,37 @@ function locationsChip(ids) {
   return 'Locations: ' + (ids.length <= 2 ? ids.map(locationLabel).join(', ') : ids.length);
 }
 
-/* Buscador de ubicaciones con chips. Componente de las páginas de listado:
-     renderLocationPicker(container, { selected, onChange, idPrefix, placeholder, emptyHint })
-   Escribir sugiere estados y ciudades de todos los países (searchLocations); Enter o
-   clic agrega la ubicación como chip y limpia el campo, que conserva el foco. La × del
-   chip la quita. La lista flota (floatList), así que no la recorta el cuerpo del modal. */
-function renderLocationPicker(container, options) {
-  if (!container) return null;
-  const opts = options || {};
-  const prefix = opts.idPrefix || 'loc';
-  let selected = (opts.selected || []).slice();
-  let items = [], active = -1;
+// Buscador de un criterio de opción múltiple del popup de filtros (`searchable: true`):
+// oculta las casillas que no coinciden por etiqueta o nota, sin tildes ni mayúsculas, y
+// avisa cuando no queda ninguna. No repinta: las casillas marcadas siguen como estaban.
+function filterPanelOptions(panel, query) {
+  const q = foldText(query);
+  let shown = 0;
+  panel.querySelectorAll('.op-option').forEach(function (o) {
+    const hit = !q || foldText(o.textContent).indexOf(q) !== -1;
+    o.hidden = !hit;
+    if (hit) shown += 1;
+  });
+  const empty = panel.querySelector('.op-options-empty');
+  if (empty) empty.hidden = shown > 0;
+}
 
-  function h(s) { return String(s === null || s === undefined ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
-
-  container.innerHTML =
-    '<div class="r4-locpick">' +
-      '<input type="search" class="r4-locpick-input" id="' + prefix + '-q" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="' + prefix + '-list" autocomplete="off" placeholder="' + h(opts.placeholder || 'Search a city or state') + '" aria-label="' + h(opts.placeholder || 'Search a city or state') + '">' +
-      '<div class="r4-locpick-list" id="' + prefix + '-list" role="listbox" hidden></div>' +
-      '<div class="r4-locpick-chips" id="' + prefix + '-chips"></div>' +
-    '</div>';
-  const input = container.querySelector('#' + prefix + '-q');
-  const list = container.querySelector('#' + prefix + '-list');
-  const chipsBox = container.querySelector('#' + prefix + '-chips');
-
-  function closeList() { list.innerHTML = ''; list.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); }
-
-  function paintChips() {
-    chipsBox.innerHTML = selected.length
-      ? selected.map(function (id) {
-          return '<span class="r4-locpick-chip" title="' + h(locationNote(id)) + '">' +
-            '<span class="r4-locpick-chip-name">' + h(locationLabel(id)) + '</span>' +
-            '<span class="r4-locpick-chip-note">' + h(locationNote(id)) + '</span>' +
-            '<button type="button" class="op-chip-x" data-unloc="' + h(id) + '" aria-label="Remove ' + h(locationLabel(id)) + '">' +
-              '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>' +
-            '</button></span>';
-        }).join('')
-      : '<p class="r4-locpick-empty">' + h(opts.emptyHint || 'No location chosen.') + '</p>';
-    chipsBox.querySelectorAll('[data-unloc]').forEach(function (b) {
-      b.onclick = function () {
-        selected = selected.filter(function (x) { return x !== b.getAttribute('data-unloc'); });
-        paintChips();
-        if (opts.onChange) opts.onChange(selected.slice());
-        input.focus();
-      };
-    });
-  }
-
-  function pick(it) {
-    if (!it) return;
-    selected.push(it.value);
-    input.value = '';
-    closeList();
-    paintChips();
-    if (opts.onChange) opts.onChange(selected.slice());
-    input.focus();
-  }
-
-  function paint() {
-    const q = input.value;
-    items = foldText(q) ? searchLocations(q, { exclude: selected }) : [];
-    if (active >= items.length) active = items.length - 1;
-    if (!foldText(q)) { closeList(); return; }
-    list.innerHTML = items.length
-      ? items.map(function (it, i) {
-          return '<div role="option" class="op-pickitem r4-locpick-opt" id="' + prefix + '-opt-' + i + '" data-i="' + i + '" aria-selected="' + (i === active) + '">' +
-            '<span class="op-pickitem-label">' + h(it.label) + '</span>' +
-            '<span class="op-option-note">' + h(it.note) + '</span></div>';
-        }).join('')
-      : '<div class="r4-locpick-none">No city or state matches that.</div>';
-    list.hidden = false;
-    input.setAttribute('aria-expanded', 'true');
-    if (active >= 0 && items.length) input.setAttribute('aria-activedescendant', prefix + '-opt-' + active); else input.removeAttribute('aria-activedescendant');
-    list.querySelectorAll('[data-i]').forEach(function (el) {
-      el.onmouseenter = function () { active = Number(el.getAttribute('data-i')); paint(); };
-      el.onmousedown = function (e) { e.preventDefault(); pick(items[Number(el.getAttribute('data-i'))]); };
-    });
-    floatList(input, list, { close: closeList });
-    if (active >= 0) keepOptionVisible(list, list.querySelector('[data-i="' + active + '"]'));
-  }
-
-  input.oninput = function () { active = 0; paint(); };
-  input.onfocus = paint;
-  input.onblur = function () { setTimeout(closeList, 120); };
-  input.onkeydown = function (e) {
-    if (e.key === 'ArrowDown') { e.preventDefault(); if (list.hidden) paint(); active = Math.min(items.length - 1, active + 1); paint(); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(0, active - 1); paint(); }
-    else if (e.key === 'Enter') { e.preventDefault(); if (items[active] && !list.hidden) pick(items[active]); }
-    else if (e.key === 'Escape' && !list.hidden) { e.stopPropagation(); closeList(); }
-  };
-
-  paintChips();
-  return {
-    getValue: function () { return selected.slice(); },
-    setValue: function (v) { selected = (v || []).slice(); paintChips(); }
-  };
+// Opciones de Locations para los países dados, en el orden de ENGINE_COUNTRIES: cada
+// división seguida de sus ciudades, por nombre. La nota dice qué es y de dónde
+// ("State · US", "Florida · US"), y el buscador del selector también mira la nota.
+function locationItems(countries) {
+  const out = [];
+  ENGINE_COUNTRIES.filter(function (c) { return countries.indexOf(c.code) !== -1; }).forEach(function (c) {
+    GEO_DIVISIONS.filter(function (d) { return d.country === c.code; })
+      .sort(function (a, b) { return a.name.localeCompare(b.name); })
+      .forEach(function (d) {
+        out.push({ value: 'div:' + d.code, label: d.name, note: c.divisionLabel + ' · ' + c.code });
+        GEO_CITIES.filter(function (x) { return x.division === d.code; })
+          .sort(function (a, b) { return a.name.localeCompare(b.name); })
+          .forEach(function (x) { out.push({ value: 'city:' + x.id, label: x.name, note: d.name + ' · ' + c.code }); });
+      });
+  });
+  return out;
 }
 const SALARY_PERIODS = { hour: 'hour', month: 'month', year: 'year' };
 function moneyShort(n, currency) {
