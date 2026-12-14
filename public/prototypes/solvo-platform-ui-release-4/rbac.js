@@ -1142,7 +1142,6 @@ function openAssignmentPopup(options) {
 
   const comerciales = getActiveCommercials();
   const sdrs = getActiveSDRs();
-  const coordinators = getActiveByRole('coordinador').concat(getActiveByRole('supervisor'));
   const currentSdr = currentSdrId ? getMemberById(currentSdrId) : null;
   const user = getCurrentUser();
   const joinsOnSave = user && (user.role === 'coordinador' || user.role === 'supervisor');
@@ -1185,9 +1184,6 @@ function openAssignmentPopup(options) {
         <div class="assign-popup-row">
           <div class="assign-popup-label">Coordinators / Supervisors</div>
           <div class="assign-popup-chips" id="popup-coordinator-chips"></div>
-          <div class="assign-popup-field">
-            <div id="popup-coordinator-search" style="flex:1; position:relative;"></div>
-          </div>
           <div class="assign-popup-note" id="popup-coordinator-note" style="display:none;"></div>
         </div>
       </div>
@@ -1248,13 +1244,15 @@ function openAssignmentPopup(options) {
   }
 
   // Personas elegidas en un puesto de varias: un chip por persona, con su «×».
+  // Sin onRemove, los chips son de solo lectura (coordinadores: no se eligen, se suman al guardar).
   function renderChips(chipsId, ids, onRemove) {
     const box = document.getElementById(chipsId);
     if (!box) return;
     box.innerHTML = ids.length
       ? ids.map(id => {
           const m = getMemberById(id);
-          return `<span class="op-chip">${m ? m.name : id}<button type="button" class="op-chip-x" data-id="${id}" aria-label="Remove ${m ? m.name : ''}">&times;</button></span>`;
+          const x = onRemove ? `<button type="button" class="op-chip-x" data-id="${id}" aria-label="Remove ${m ? m.name : ''}">&times;</button>` : '';
+          return `<span class="op-chip">${m ? m.name : id}${x}</span>`;
         }).join('')
       : '<span class="assign-name is-unassigned">Unassigned</span>';
     box.querySelectorAll('.op-chip-x').forEach(btn => { btn.onclick = () => onRemove(btn.dataset.id); });
@@ -1280,14 +1278,13 @@ function openAssignmentPopup(options) {
     removedNote('popup-comercial-note', currentComercialIds, selectedComercialIds);
     checkChanges();
   }
+  // Los coordinadores no se eligen ni se quitan: el Coordinator o Supervisor que guarda se suma
+  // a los que ya están; si guarda el Administrator, quedan como estaban (HUSPL-2.9).
   function refreshCoordinators() {
-    renderChips('popup-coordinator-chips', selectedCoordinatorIds, id => {
-      selectedCoordinatorIds = selectedCoordinatorIds.filter(x => x !== id); refreshCoordinators();
-    });
-    removedNote('popup-coordinator-note', currentCoordinatorIds, selectedCoordinatorIds);
+    renderChips('popup-coordinator-chips', selectedCoordinatorIds, null);
     const note = document.getElementById('popup-coordinator-note');
     if (joinsOnSave && selectedCoordinatorIds.indexOf(user.id) === -1) {
-      note.textContent = (note.style.display === 'block' ? note.textContent + '. ' : '') + 'You will be added when you save';
+      note.textContent = 'You will be added when you save';
       note.style.display = 'block';
     }
     checkChanges();
@@ -1295,9 +1292,6 @@ function openAssignmentPopup(options) {
 
   renderSearchbox('popup-comercial-search', () => comerciales.filter(m => selectedComercialIds.indexOf(m.id) === -1), null, (id) => {
     selectedComercialIds = selectedComercialIds.concat([id]); refreshComercial();
-  }, true);
-  renderSearchbox('popup-coordinator-search', () => coordinators.filter(m => selectedCoordinatorIds.indexOf(m.id) === -1), null, (id) => {
-    selectedCoordinatorIds = selectedCoordinatorIds.concat([id]); refreshCoordinators();
   }, true);
 
   renderSearchbox('popup-sdr-search', () => sdrs, currentSdrId, (id) => {
