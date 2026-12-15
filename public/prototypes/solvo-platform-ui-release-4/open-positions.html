@@ -319,7 +319,7 @@
       },
       {
         key: 'locations', group: 'Location', label: 'Locations', type: 'multi', def: [], neutral: [],
-        searchable: true, searchPlaceholder: 'Search city or state',
+        searchable: true, typeToSearch: true, searchPlaceholder: 'Type a city or state',
         hint: 'States, provinces and cities of the selected countries.',
         options: function () { return locationItems(countriesIn(draft)); },
         chip: function (v) { return locationsChip(v); },
@@ -329,6 +329,7 @@
       // ---- Position ----
       {
         key: 'position', group: 'Position', label: 'Catalog position', type: 'multi', cols: 1, def: [],
+        searchable: true, searchPlaceholder: 'Search a position',
         hint: 'Catalog position of the vacancy.',
         options: POSITIONS_CATALOG.map(function (p) { return { value: p.id, label: p.name, note: p.terms.length + ' terms' }; })
           .concat([{ value: 'none', label: 'No catalog position', note: 'Found by a company search' }]),
@@ -1063,7 +1064,7 @@
         icon: SHELL_ICONS.position,
         allLabel: 'All positions',
         plural: 'positions',
-        search: false,
+        searchPlaceholder: 'Search a position',
         items: POSITIONS_CATALOG.map(function (x) { return { value: x.id, label: x.name }; })
           .concat([{ value: 'none', label: 'No catalog position' }]),
         value: state.filters.position,
@@ -1088,7 +1089,9 @@
         allLabel: 'All locations',
         plural: 'locations',
         summary: locationsSummary,
-        searchPlaceholder: 'Search city or state',
+        searchPlaceholder: 'Type a city or state',
+        typeToSearch: true,
+        typeHint: LOCATION_TYPE_HINT,
         items: locationItems(countriesIn(state.filters)),
         value: state.filters.locations,
         onChange: function (v) { applyQuick('locations', v); }
@@ -1284,8 +1287,8 @@
       // Buscador del criterio: filtra sin repintar y conserva lo escrito entre repintados.
       const filter = document.getElementById('panelFilter');
       if (filter) {
-        filterPanelOptions(panel, filter.value);
-        filter.oninput = function () { panelFilterQuery[f.key] = filter.value; filterPanelOptions(panel, filter.value); };
+        filterPanelOptions(panel, filter.value, f.typeToSearch && LOCATION_TYPE_HINT);
+        filter.oninput = function () { panelFilterQuery[f.key] = filter.value; filterPanelOptions(panel, filter.value, f.typeToSearch && LOCATION_TYPE_HINT); };
       }
 
       const clear = document.getElementById('panelClear');

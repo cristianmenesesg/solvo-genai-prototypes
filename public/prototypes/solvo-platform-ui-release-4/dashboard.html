@@ -192,8 +192,8 @@
     // servicios de enriquecimiento o de decisores configurados.
     function reaches(trigger, stage) {
       if (!trigger) return false;
-      if (stage === 'companies') return trigger.enrichment.length > 0;
-      if (stage === 'decisionMakers') return trigger.decisionMakers.length > 0;
+      if (stage === 'companies') return triggerUsesStage(trigger, 'enrichment');
+      if (stage === 'decisionMakers') return triggerUsesStage(trigger, 'decision_makers');
       return true;
     }
 

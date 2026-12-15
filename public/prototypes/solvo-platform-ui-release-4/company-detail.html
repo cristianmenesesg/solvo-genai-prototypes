@@ -55,7 +55,7 @@
                 <div class="vd-blockhead">
                   <h3 class="vd-blocktitle">Research</h3>
                   <div class="cd4-blockactions">
-                    <button class="op-actionbtn" onclick="openResearchRequestModal()">Run research</button>
+                    <button class="op-actionbtn" id="researchBlockRun" onclick="openResearchRequestModal()">Run research</button>
                     <button class="op-actionbtn" onclick="openEditResearchModal()">Edit research</button>
                   </div>
                 </div>
@@ -583,7 +583,8 @@
           '<button type="button" class="op-actionbtn" onclick="scrapeThisCompany()">Search Positions</button>' +
           // Una sola acción: pide la investigación al trigger Investigación a pedido. Sirve tanto
           // la primera vez como para rehacerla sobre lo que ya hay.
-          '<button type="button" class="op-actionbtn" onclick="openResearchRequestModal()">Run research</button>' +
+          // Sales Rep y SDR la piden solo sobre su cartera (HUSPL-2.6).
+          (isInPortfolio(company) ? '<button type="button" class="op-actionbtn" onclick="openResearchRequestModal()">Run research</button>' : '') +
           // Borrar la empresa es de Coordinador, Supervisor y Administrador.
           (canDeleteCompany() ? '<button type="button" class="op-actionbtn" onclick="confirmDeleteCompany()">Delete</button>' : '') +
         '</div>';
@@ -904,6 +905,7 @@
 
     /* ---- Barra lateral: decisores -------------------------------------------- */
     function renderDecisionMakers() {
+      const canEditDm = isInPortfolio(company);
       const people = getContactsForCompany(company.id)
         .filter(function (c) { return c.roleCode && c.decisionLevel; })
         .sort(function (a, b) { return a.decisionLevel - b.decisionLevel; });
@@ -911,7 +913,8 @@
       const el = document.getElementById('cdDecisionMakers');
       const head = '<h3 class="vd-cardtitle">Decision makers' +
         (people.length ? ' <span class="vd-count">' + people.length + '</span>' : '') +
-        '<button type="button" class="cd-addcontact" onclick="openAddContactModal()">Add</button></h3>';
+        // Alta, edición y baja de decisores: Sales Rep y SDR solo en su cartera (HUSPL-2.7).
+        (canEditDm ? '<button type="button" class="cd-addcontact" onclick="openAddContactModal()">Add</button>' : '') + '</h3>';
 
       if (!people.length) {
         el.innerHTML = head + '<p class="vd-empty">' +
@@ -934,8 +937,10 @@
             (p.dmState ? '<span class="cd4-dmstate">' + stateBadge(DM_STATES, p.dmState) + '</span>' : '') +
             '<span class="vd-dm-level is-l' + level + '" title="Decision level ' + level +
               (level === 1 ? ' · signs the purchase' : '') + '">L' + level + '</span>' +
-            '<button type="button" class="cd-iconbtn" title="Edit" onclick="editContact(\'' + esc(p.id) + '\')">' + ICON.edit + '</button>' +
-            '<button type="button" class="cd-iconbtn" title="Delete" onclick="confirmDeleteContact(\'' + esc(p.id) + '\')">' + ICON.trash + '</button>' +
+            (canEditDm
+              ? '<button type="button" class="cd-iconbtn" title="Edit" onclick="editContact(\'' + esc(p.id) + '\')">' + ICON.edit + '</button>' +
+                '<button type="button" class="cd-iconbtn" title="Delete" onclick="confirmDeleteContact(\'' + esc(p.id) + '\')">' + ICON.trash + '</button>'
+              : '') +
           '</div>' +
           '<div class="vd-dm-name">' + esc(personName(p.fullName)) + '</div>' +
           (rawPositionAddsInfo(p) ? '<div class="vd-dm-title">' + esc(p.position) + '</div>' : '') +
@@ -1042,6 +1047,7 @@
     }
 
     function renderAll() {
+      document.getElementById('researchBlockRun').style.display = isInPortfolio(company) ? '' : 'none';
       renderHead();
       renderSpec();
       renderResearch();
@@ -1067,6 +1073,14 @@
       })[0];
       if (btn) switchTab(tabParam, btn);
     })();
+
+    // Search Positions desde Open Positions o Companies llega con ?sent=1: la confirmación se
+    // muestra aquí y el parámetro se quita para que recargar no la repita.
+    if (params.get('sent') === '1') {
+      showToast('Search started.', 'success');
+      params.delete('sent');
+      history.replaceState(null, '', location.pathname + '?' + params.toString());
+    }
   </script>
 
   <script>
@@ -1151,6 +1165,7 @@
     // Solicitud al trigger Investigación a pedido. El popup muestra los pasos configurados;
     // al enviarla, la ficha muestra la solicitud y su resultado se lee del estado y el historial.
     function openResearchRequestModal() {
+      if (!isInPortfolio(company)) { showToast('You can request research only for companies in your portfolio.', 'error'); return; }
       openResearchRequestPopup(company, { onSent: function () { renderResearch(); } });
     }
 

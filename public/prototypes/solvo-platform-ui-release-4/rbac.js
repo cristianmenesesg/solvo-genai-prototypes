@@ -661,6 +661,18 @@ function getVisibleCompanies() {
   return [];
 }
 
+// La empresa está en la cartera de quien la mira: Sales Rep y SDR, si son de los asignados en su
+// puesto; Coordinator, Supervisor y Administrator trabajan cualquiera. Habilita Run research y el
+// alta, la edición y la baja de decisores en la ficha (HUSPL-2.6 y HUSPL-2.7).
+function isInPortfolio(company) {
+  const user = getCurrentUser();
+  if (!user || !company) return false;
+  if (canViewAll()) return true;
+  if (user.role === 'comercial') return salesRepIdsOf(company).indexOf(user.id) !== -1;
+  if (user.role === 'sdr') return company.sdrId === user.id;
+  return false;
+}
+
 // Get vacancies visible to current user
 function getVisibleVacancies() {
   const user = getCurrentUser();
@@ -1633,6 +1645,7 @@ function openScrapePopup(options) {
   options = options || {};
   var trigger = engineTrigger('trg-on-demand');
   if (!trigger) { showToast('The On demand trigger is not configured.', 'error'); return; }
+  if (!trigger.isActive) { showToast('Search Positions is off: the On demand trigger is inactive.', 'error'); return; }
   var onSent = options.onSent || function () {};
 
   function h(s) {
@@ -1653,6 +1666,7 @@ function openScrapePopup(options) {
     locations: []                              // 'div:…' y 'city:…' (rbac 20.14)
   };
   var focusAfter = null;                       // id del campo que recupera el foco tras repintar
+  var quietFocus = false;                      // ese foco no despliega la lista: taparía el campo siguiente
 
   var overlay = document.createElement('div');
   overlay.className = 'assign-popup-overlay';
@@ -1686,11 +1700,10 @@ function openScrapePopup(options) {
   /* ---- Datos que dependen de la configuración del trigger ---------------- */
   function country() { return state.company ? (state.company.countryCode || null) : state.companyCountry; }
   // Los servicios de vacantes del trigger en el país de la empresa. La ventana es la del trigger.
-  function services() { return trigger.vacancyServices[country()] || []; }
+  function services() { return triggerStageIds(trigger, country(), 'vacancies'); }
   function tripCities() {
     var cc = country();
-    return trigger.locations.map(function (l) { return GEO_CITIES.find(function (c) { return c.id === l.cityId; }); })
-      .filter(function (c) { return c && c.country === cc; });
+    return cc && (trigger.countries || []).indexOf(cc) >= 0 ? triggerCities(trigger, cc) : [];
   }
   // Estados o provincias que tienen alguna ciudad del trigger en el país.
   function tripDivisions() {
@@ -1713,7 +1726,7 @@ function openScrapePopup(options) {
   function activeTerms(positionId) {
     var cc = country();
     return ENGINE_TERMS.filter(function (t) {
-      return t.country === cc && trigger.activeTerms.indexOf(t.id) >= 0 && (!positionId || t.positionId === positionId);
+      return activeTermsIn(cc, positionId).indexOf(t) >= 0;
     });
   }
   function usedTerms() {
@@ -1742,10 +1755,11 @@ function openScrapePopup(options) {
 
   /* ---- Buscador con sugerencias (combobox) --------------------------------- */
   // Flechas para moverse, Enter para elegir, Escape para cerrar la lista (sin cerrar el popup).
-  // getItems(q) → [{ value, label, note }]; onPick(item). minChars: cuándo empieza a sugerir.
+  // getItems(q) → [{ value, label, note }]; onPick(item). minChars: cuándo empieza a sugerir
+  // (0 = despliega todo al entrar, como un selector con buscador). limit: tope de sugerencias.
   // La lista flota fuera del cuerpo del popup (floatList): no la corta su desplazamiento y, si
   // abajo no cabe, se abre hacia arriba. La opción activa queda siempre a la vista.
-  function combo(inputId, getItems, onPick, minChars) {
+  function combo(inputId, getItems, onPick, minChars, limit) {
     var input = body.querySelector('#' + inputId);
     if (!input) return;
     var list = body.querySelector('#' + inputId + '-list');
@@ -1753,7 +1767,7 @@ function openScrapePopup(options) {
     function closeList() { list.innerHTML = ''; list.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); }
     function paint() {
       var q = input.value;
-      items = fold(q).length >= (minChars || 0) ? getItems(fold(q)).slice(0, 8) : [];
+      items = fold(q).length >= (minChars || 0) ? getItems(fold(q)).slice(0, limit || 8) : [];
       if (active >= items.length) active = items.length - 1;
       if (!items.length) {
         list.innerHTML = fold(q).length >= Math.max(1, minChars || 0) && minChars !== 2
@@ -1774,19 +1788,39 @@ function openScrapePopup(options) {
       list.hidden = false;
       input.setAttribute('aria-expanded', 'true');
       if (active >= 0) input.setAttribute('aria-activedescendant', inputId + '-opt-' + active); else input.removeAttribute('aria-activedescendant');
-      list.querySelectorAll('[data-i]').forEach(function (el) {
-        el.onmouseenter = function () { active = Number(el.getAttribute('data-i')); paint(); };
-        el.onmousedown = function (e) { e.preventDefault(); onPick(items[Number(el.getAttribute('data-i'))]); };
-      });
       floatList(input, list, { close: closeList });
       if (active >= 0) keepOptionVisible(list, list.querySelector('[data-i="' + active + '"]'));
     }
+    // El paso del mouse solo mueve el resaltado: repintar la lista reemplazaría la opción que
+    // está bajo el puntero y el clic caería en la lista, no en la opción.
+    function highlight(i) {
+      active = i;
+      list.querySelectorAll('[data-i]').forEach(function (el) {
+        var on = Number(el.getAttribute('data-i')) === i;
+        el.setAttribute('aria-selected', String(on));
+        el.style.background = on ? 'var(--bg-muted)' : '';
+      });
+      input.setAttribute('aria-activedescendant', inputId + '-opt-' + i);
+    }
+    list.onmouseover = function (e) {
+      var el = e.target.closest && e.target.closest('[data-i]');
+      if (el && Number(el.getAttribute('data-i')) !== active) highlight(Number(el.getAttribute('data-i')));
+    };
+    // El clic se resuelve en la lista y no le quita el foco al campo.
+    list.onmousedown = function (e) {
+      e.preventDefault();
+      var el = e.target.closest && e.target.closest('[data-i]');
+      if (el && items[Number(el.getAttribute('data-i'))]) onPick(items[Number(el.getAttribute('data-i'))]);
+    };
     input.oninput = function () { active = 0; paint(); };
     // Al pasar a otro buscador (Tab) se cierra la lista del anterior: no quedan dos abiertas.
     input.onfocus = function () {
       body.querySelectorAll('[data-combo-list]').forEach(function (l) { if (l !== list && !l.hidden) { l.innerHTML = ''; l.hidden = true; } });
+      if (quietFocus) { quietFocus = false; return; }
       paint();
     };
+    // Con el foco ya puesto (después de elegir), un clic en el campo vuelve a desplegar la lista.
+    input.onclick = function () { if (list.hidden) paint(); };
     input.onkeydown = function (e) {
       if (e.key === 'ArrowDown') { e.preventDefault(); if (list.hidden) paint(); active = Math.min(items.length - 1, active + 1); paint(); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(0, active - 1); paint(); }
@@ -1852,7 +1886,7 @@ function openScrapePopup(options) {
       // Ubicaciones (opcional): estados o provincias y ciudades del país de la empresa.
       html += '<label style="' + labelCss + '" for="odr-loc">Locations <span style="' + optCss + '">(optional)</span></label>' +
         (state.locations.length ? '<div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px;">' + chips(state.locations, locationLabel, 'loc') + '</div>' : '') +
-        comboField('odr-loc', 'Search a city or state', '', 'Add a location') +
+        comboField('odr-loc', 'Type a city or state', '', 'Add a location') +
         '<div style="' + hintCss + '">' + (state.locations.length
           ? chosenCityIds().length + ' cit' + (chosenCityIds().length === 1 ? 'y' : 'ies') + ' to search.'
           : 'The whole country.') + '</div>';
@@ -1865,7 +1899,7 @@ function openScrapePopup(options) {
     if (focusAfter) {
       var f = body.querySelector('#' + focusAfter);
       focusAfter = null;
-      if (f) f.focus();
+      if (f) { quietFocus = true; f.focus(); quietFocus = false; }
     } else if (!locked && !state.typed) {
       var ci = body.querySelector('#odr-company');
       if (ci) setTimeout(function () { ci.focus(); }, 0);
@@ -1915,13 +1949,14 @@ function openScrapePopup(options) {
         if (!t.length) return false;
         return !q || fold(p.name).indexOf(q) >= 0 || t.some(function (x) { return fold(x.text).indexOf(q) >= 0; });
       }).map(function (p) { var n = activeTerms(p.id).length; return { value: p.id, label: p.name, note: n + ' term' + (n === 1 ? '' : 's') }; });
-    }, function (it) { state.positionIds.push(it.value); focusAfter = 'odr-pos'; render(); }, 0);
+    }, function (it) { state.positionIds.push(it.value); focusAfter = 'odr-pos'; render(); }, 0, POSITIONS_CATALOG.length);
 
     // Estados y ciudades del trigger en el país; un estado busca todas sus ciudades.
+    // Solo sugiere al escribir: el catálogo de ciudades no se despliega entero.
     combo('odr-loc', function (q) {
       return searchLocations(q, { exclude: state.locations, divisions: tripDivisions(), cities: tripCities(), limit: 8 })
         .map(function (it) { return { value: it.value, label: it.label, note: it.note.split(' · ')[0] }; });
-    }, function (it) { state.locations.push(it.value); focusAfter = 'odr-loc'; render(); }, 0);
+    }, function (it) { state.locations.push(it.value); focusAfter = 'odr-loc'; render(); }, 1);
 
     body.querySelectorAll('[data-unchip]').forEach(function (b) {
       b.onclick = function () {
@@ -2009,14 +2044,14 @@ function openScrapePopup(options) {
         createdAt: new Date().toISOString().slice(0, 10), lastExportedBy: null, lastExportedAt: null, exportCount: 0
       });
       req.companyId = created.id;
-    }
+    } else takeEmptySlot(state.company);
     addRequest(req);
     close();
-    showToast('Search started.', 'success');
     // Desde la ficha de la empresa se queda en la ficha; desde Open Positions o Companies lleva a
-    // la pestaña Positions de la ficha, donde se sigue la búsqueda.
-    if (options.onSent) onSent(req);
-    else window.location.href = 'company-detail.html?id=' + encodeURIComponent(req.companyId) + '&tab=positions';
+    // la pestaña Positions de la ficha, donde se sigue la búsqueda. Ahí se confirma con el mismo
+    // aviso (`sent=1`), porque la navegación borraría el de esta página.
+    if (options.onSent) { showToast('Search started.', 'success'); onSent(req); }
+    else window.location.href = 'company-detail.html?id=' + encodeURIComponent(req.companyId) + '&tab=positions&sent=1';
   };
 
   render();
@@ -2033,6 +2068,7 @@ function openResearchRequestPopup(company, options) {
   if (!company) return;
   var trigger = engineTrigger('trg-research');
   if (!trigger) { showToast('The On-demand research trigger is not configured.', 'error'); return; }
+  if (!trigger.isActive) { showToast('Run research is off: the On-demand research trigger is inactive.', 'error'); return; }
   var onSent = options.onSent || function () {};
 
   function h(s) {
@@ -2057,7 +2093,7 @@ function openResearchRequestPopup(company, options) {
     step(1, 'Company data', 'Domain, size, industry and headquarters.') +
     step(2, 'Qualification', 'Company type and ICP score for ' + h(countryName(country)) + '.');
   // Decisores opcionales: con la casilla marcada, la empresa calificada pasa también por los servicios de decisores.
-  var withDm = trigger.decisionMakers.length > 0;
+  var withDm = triggerUsesStage(trigger, 'decision_makers');
 
   var warn = !covered
     ? 'Research is not available in ' + h(countryName(country)) + '.'
@@ -2082,7 +2118,7 @@ function openResearchRequestPopup(company, options) {
         '</div>' +
         '<p style="font-size:13px; color:var(--text-secondary); line-height:1.5; margin:12px 0 4px;">Updates the record of the company with:</p>' +
         '<ol style="list-style:none; margin:0; padding:0;">' + steps + '</ol>' +
-        (trigger.decisionMakers.length
+        (withDm
           ? '<label style="display:flex; gap:10px; align-items:flex-start; margin-top:8px; padding:10px 12px; border:1px solid var(--border-default); border-radius:var(--radius-md); cursor:pointer;">' +
               '<input type="checkbox" id="rr-dm" checked style="margin-top:2px; accent-color:var(--color-secondary);">' +
               '<span><span style="display:block; font-size:13px; font-weight:600; color:var(--text-strong);">Also research decision makers</span>' +
@@ -3315,10 +3351,13 @@ MOCK_VACANCIES.push(
 // instante: no espera al botón de buscar, que es solo del campo de texto. El valor
 // vive en el estado de la página; el selector solo lo refleja.
 // `search: false` lo deja sin buscador interno, para listas cortas.
+// `typeToSearch: true` no lista nada hasta que se escribe: sin texto muestra solo lo elegido.
+// Es para catálogos grandes (Locations), que la plataforma consulta por texto en vez de traerlos enteros.
 function renderShellPicker(containerId, options) {
   const opts = options || {};
   let items = opts.items || [];
   const withSearch = opts.search !== false;
+  const typeToSearch = withSearch && !!opts.typeToSearch;
   const container = document.getElementById(containerId);
   if (!container) return null;
   let value = (opts.value || []).slice();
@@ -3364,9 +3403,12 @@ function renderShellPicker(containerId, options) {
     // Sin tildes ni mayúsculas: "medellin" encuentra Medellín.
     const q = search ? foldText(search.value) : '';
     const shown = items.filter(function (i) {
-      return !q || foldText(i.label).indexOf(q) !== -1 || foldText(i.note).indexOf(q) !== -1;
+      if (!q) return !typeToSearch || value.indexOf(i.value) !== -1;
+      return foldText(i.label).indexOf(q) !== -1 || foldText(i.note).indexOf(q) !== -1;
     });
-    list.innerHTML = shown.length
+    list.innerHTML = !shown.length && typeToSearch && !q
+      ? '<div class="op-hint" style="padding:8px 10px;">' + (opts.typeHint || 'Type to search.') + '</div>'
+      : shown.length
       ? shown.map(function (i) {
           return '<label><input type="checkbox" value="' + i.value + '"' +
             (value.indexOf(i.value) !== -1 ? ' checked' : '') + '>' +
@@ -4136,8 +4178,6 @@ const ENGINE_COUNTRIES = [
   { code: 'MX', name: 'Mexico', divisionLabel: 'State', language: 'Spanish', currency: 'MXN', timezone: 'America/Mexico_City', group: 'hiring' },
   { code: 'AR', name: 'Argentina', divisionLabel: 'Province', language: 'Spanish', currency: 'ARS', timezone: 'America/Argentina/Buenos_Aires', group: 'hiring' },
   { code: 'PE', name: 'Peru', divisionLabel: 'Department', language: 'Spanish', currency: 'PEN', timezone: 'America/Lima', group: 'hiring' },
-  { code: 'GT', name: 'Guatemala', divisionLabel: 'Department', language: 'Spanish', currency: 'GTQ', timezone: 'America/Guatemala', group: 'hiring' },
-  { code: 'KE', name: 'Kenya', divisionLabel: 'County', language: 'English', currency: 'KES', timezone: 'Africa/Nairobi', group: 'hiring' },
   { code: 'PH', name: 'Philippines', divisionLabel: 'Region', language: 'English', currency: 'PHP', timezone: 'Asia/Manila', group: 'hiring' }
 ];
 // Filtro por defecto de los listados: los países donde Solvo vende. Los países de
@@ -4164,8 +4204,6 @@ const GEO_DIVISIONS = US_STATES.map(function (s) { return { code: 'US-' + s.code
   { code: 'AR-C', country: 'AR', name: 'Ciudad Autónoma de Buenos Aires' }, { code: 'AR-X', country: 'AR', name: 'Córdoba' },
   { code: 'AR-S', country: 'AR', name: 'Santa Fe' },
   { code: 'PE-LIM', country: 'PE', name: 'Lima' }, { code: 'PE-ARE', country: 'PE', name: 'Arequipa' },
-  { code: 'GT-GU', country: 'GT', name: 'Guatemala' },
-  { code: 'KE-30', country: 'KE', name: 'Nairobi City' }, { code: 'KE-28', country: 'KE', name: 'Mombasa' },
   { code: 'PH-00', country: 'PH', name: 'National Capital Region' }, { code: 'PH-07', country: 'PH', name: 'Central Visayas' },
   { code: 'PH-11', country: 'PH', name: 'Davao Region' }
 ]);
@@ -4185,8 +4223,6 @@ const GEO_CITIES = [
   ['mx-cdmx', 'Ciudad de México', 'MX-CMX'], ['mx-guadalajara', 'Guadalajara', 'MX-JAL'], ['mx-monterrey', 'Monterrey', 'MX-NLE'],
   ['ar-buenos-aires', 'Buenos Aires', 'AR-C'], ['ar-cordoba', 'Córdoba', 'AR-X'], ['ar-rosario', 'Rosario', 'AR-S'],
   ['pe-lima', 'Lima', 'PE-LIM'], ['pe-arequipa', 'Arequipa', 'PE-ARE'],
-  ['gt-guatemala', 'Ciudad de Guatemala', 'GT-GU'],
-  ['ke-nairobi', 'Nairobi', 'KE-30'], ['ke-mombasa', 'Mombasa', 'KE-28'],
   ['ph-manila', 'Manila', 'PH-00'], ['ph-quezon', 'Quezon City', 'PH-00'], ['ph-cebu', 'Cebu City', 'PH-07'],
   ['ph-davao', 'Davao City', 'PH-11']
 ].map(function (r) { return { id: r[0], name: r[1], division: r[2], country: r[2].split('-')[0], isActive: true }; }).concat([
@@ -4217,37 +4253,42 @@ const ENGINE_STAGES = [
   { key: 'company_analysis', label: 'Company analysis', short: 'Analysis' },
   { key: 'decision_makers', label: 'Decision makers', short: 'Decision makers' },
   { key: 'dm_analysis', label: 'Decision-maker analysis', short: 'Analysis' },
-  { key: 'contact', label: 'Contact details', short: 'Contact' },
+  { key: 'email', label: 'Email', short: 'Email' },
+  { key: 'phone', label: 'Phone', short: 'Phone' },
   { key: 'outreach', label: 'Cold outreach', short: 'Outreach' }
 ];
-const HIRING_COUNTRIES = ['CO', 'MX', 'AR', 'PE', 'GT', 'KE', 'PH'];
+const HIRING_COUNTRIES = ['CO', 'MX', 'AR', 'PE', 'PH'];
+// countries: países donde el servicio está habilitado. Un trigger solo ofrece, en cada
+// país, los servicios habilitados en él. Los de una POC pendiente aparecen con los países
+// que prueba su POC.
+const ALL_ENGINE_COUNTRIES = ['US', 'ES', 'CO', 'MX', 'AR', 'PE', 'PH'];
 const ENGINE_SERVICES_SEED = [
-  { id: 'svc-indeed', stage: 'vacancies', name: 'Indeed', provider: 'Oxylabs', unit: 'requests', unitCostUsd: 0.0022 },
-  { id: 'svc-glassdoor', stage: 'vacancies', name: 'Glassdoor', provider: 'Apify', unit: 'results', unitCostUsd: 0.001 },
-  { id: 'svc-tecnoempleo', stage: 'vacancies', name: 'Tecnoempleo', provider: 'Firecrawl', unit: 'credits', unitCostUsd: 0.00083 },
-  { id: 'svc-linkedin', stage: 'vacancies', name: 'LinkedIn', provider: 'Apify', unit: 'results', unitCostUsd: 0.001 },
-  { id: 'svc-computrabajo', stage: 'vacancies', name: 'Computrabajo', provider: 'Firecrawl', unit: 'credits', unitCostUsd: 0.00083 },
-  { id: 'svc-theirstack', stage: 'vacancies', name: 'TheirStack', provider: 'TheirStack', unit: 'credits', unitCostUsd: 0.0059 },
-  { id: 'svc-vacancy-analysis', stage: 'vacancy_analysis', name: 'Vacancy analysis', provider: 'OpenAI', unit: 'tokens', unitCostUsd: 0.0000006 },
-  { id: 'svc-apollo-company', stage: 'enrichment', name: 'Apollo', provider: 'Apollo', unit: 'credits', unitCostUsd: 0.0 },
-  { id: 'svc-brightdata', stage: 'enrichment', name: 'Bright Data', provider: 'Bright Data', unit: 'records', unitCostUsd: 0.0015 },
-  { id: 'svc-company-analysis', stage: 'company_analysis', name: 'Company analysis', provider: 'OpenAI', unit: 'tokens', unitCostUsd: 0.0000006 },
-  { id: 'svc-apollo-people', stage: 'decision_makers', name: 'Apollo', provider: 'Apollo', unit: 'credits', unitCostUsd: 0.0 },
-  { id: 'svc-hunter', stage: 'decision_makers', name: 'Hunter', provider: 'Hunter', unit: 'requests', unitCostUsd: 0.0 },
-  { id: 'svc-dm-analysis', stage: 'dm_analysis', name: 'Decision-maker analysis', provider: 'OpenAI', unit: 'tokens', unitCostUsd: 0.0000006 },
-  { id: 'svc-contact', stage: 'contact', name: 'Contact details', provider: 'Apollo · Hunter', unit: 'credits', unitCostUsd: 0.0 },
-  { id: 'svc-outreach-us', stage: 'outreach', name: 'Cold email · United States', provider: 'Brevo', unit: 'emails', unitCostUsd: 0.0 }
+  { id: 'svc-indeed', stage: 'vacancies', name: 'Indeed', provider: 'Oxylabs', unit: 'requests', unitCostUsd: 0.0022, countries: ['US', 'ES', 'CO', 'MX', 'AR', 'PE', 'PH'] },
+  { id: 'svc-glassdoor', stage: 'vacancies', name: 'Glassdoor', provider: 'Apify', unit: 'results', unitCostUsd: 0.001, countries: ['US'] },
+  { id: 'svc-tecnoempleo', stage: 'vacancies', name: 'Tecnoempleo', provider: 'Firecrawl', unit: 'credits', unitCostUsd: 0.00083, countries: ['ES'] },
+  { id: 'svc-linkedin', stage: 'vacancies', name: 'LinkedIn', provider: 'Apify', unit: 'results', unitCostUsd: 0.001, countries: ['US', 'ES'] },
+  { id: 'svc-computrabajo', stage: 'vacancies', name: 'Computrabajo', provider: 'Firecrawl', unit: 'credits', unitCostUsd: 0.00083, countries: ['CO', 'MX', 'AR', 'PE'] },
+  { id: 'svc-theirstack', stage: 'vacancies', name: 'TheirStack', provider: 'TheirStack', unit: 'credits', unitCostUsd: 0.0059, countries: ['US', 'ES'] },
+  { id: 'svc-vacancy-analysis', stage: 'vacancy_analysis', name: 'Vacancy analysis', provider: 'OpenAI', unit: 'tokens', unitCostUsd: 0.0000006, countries: ALL_ENGINE_COUNTRIES },
+  { id: 'svc-apollo-company', stage: 'enrichment', name: 'Apollo', provider: 'Apollo', unit: 'credits', unitCostUsd: 0.0, countries: ['US', 'ES'] },
+  { id: 'svc-brightdata', stage: 'enrichment', name: 'Bright Data', provider: 'Bright Data', unit: 'records', unitCostUsd: 0.0015, countries: ALL_ENGINE_COUNTRIES },
+  { id: 'svc-company-analysis', stage: 'company_analysis', name: 'Company analysis', provider: 'OpenAI', unit: 'tokens', unitCostUsd: 0.0000006, countries: ALL_ENGINE_COUNTRIES },
+  { id: 'svc-apollo-people', stage: 'decision_makers', name: 'Apollo', provider: 'Apollo', unit: 'credits', unitCostUsd: 0.0, countries: ['US', 'ES'] },
+  { id: 'svc-dm-analysis', stage: 'dm_analysis', name: 'Decision-maker analysis', provider: 'OpenAI', unit: 'tokens', unitCostUsd: 0.0000006, countries: ['US', 'ES'] },
+  { id: 'svc-apollo-email', stage: 'email', name: 'Apollo', provider: 'Apollo', unit: 'credits', unitCostUsd: 0.0, countries: ['US', 'ES'] },
+  { id: 'svc-apollo-phone', stage: 'phone', name: 'Apollo and its cascade', provider: 'Apollo', unit: 'credits', unitCostUsd: 0.0, countries: ['US', 'ES'] },
+  { id: 'svc-outreach-us', stage: 'outreach', name: 'Cold email · United States', provider: 'Brevo', unit: 'emails', unitCostUsd: 0.0, countries: ['US'] }
 ];
 
 /* ---- Estado editable de la configuración ---------------------------------- */
 // Settings escribe aquí; borrar las claves r4* devuelve el prototipo al seed.
 // Versión del seed: al cambiarla, la configuración guardada en el navegador se
 // descarta y se vuelve al seed, para que nadie quede viendo una configuración vieja.
-const R4_SEED_VERSION = '7';
+const R4_SEED_VERSION = '8';
 (function resetStaleConfig() {
   try {
     if (localStorage.getItem('r4SeedVersion') !== R4_SEED_VERSION) {
-      ['r4Triggers', 'r4Services', 'r4Terms', 'r4Roles', 'r4Prompts', 'r4Outreach', 'r4Requests', 'r4CreatedCompanies', 'r4Positions', 'r4Geo', 'r4Rules', 'r4ManualRuns']
+      ['r4Triggers', 'r4Services', 'r4Terms', 'r4Roles', 'r4Prompts', 'r4Outreach', 'r4Requests', 'r4CreatedCompanies', 'r4SlotTakes', 'r4Positions', 'r4Geo', 'r4Rules', 'r4ManualRuns']
         .forEach(function (k) { localStorage.removeItem(k); });
       localStorage.setItem('r4SeedVersion', R4_SEED_VERSION);
     }
@@ -4316,71 +4357,89 @@ const ENGINE_TERMS_SEED = (function buildTerms() {
 const ENGINE_TERMS = engineLoad('r4Terms', ENGINE_TERMS_SEED);
 
 /* ---- 20.4 Triggers -------------------------------------------------------- */
-// Un trigger es configuración: cómo se activa, la ventana de publicación, sus países
-// y ubicaciones, los términos activos de cada país y los servicios de cada etapa con
-// su orden y la condición para pasar al siguiente. Llega hasta la última etapa que
-// tiene servicios: cada servicio deja la entidad en el estado que toma el siguiente.
+// Dos tipos de trigger:
+// · Programado (kind 'scheduled'): lo crea el administrador. Arranca de términos y ubicación
+//   (startsFrom 'terms': los términos activos de cada país en sus ciudades activas) o de
+//   empresas (startsFrom 'clients': las empresas cliente de sus países).
+// · A pedido (kind 'request'): es del sistema, uno por cada botón del front que lo invoca
+//   (entryPoint). No se crea ni se borra; arranca de lo que envía su botón.
+// Ningún trigger elige ciudades ni términos: usa los activos de Geography y de Positions &
+// terms, incluidos los que se activen después. Los servicios se configuran por país y por
+// etapa: en vacantes corren todos; en empresas, decisores, correo y teléfono van en cascada,
+// con la condición para pasar al siguiente. Una etapa exige la anterior. Ningún trigger se borra.
 const WEEKDAYS = [
   { key: 'mon', short: 'Mon' }, { key: 'tue', short: 'Tue' }, { key: 'wed', short: 'Wed' },
   { key: 'thu', short: 'Thu' }, { key: 'fri', short: 'Fri' }, { key: 'sat', short: 'Sat' }, { key: 'sun', short: 'Sun' }
 ];
 const PASS_CONDITIONS = {
   not_found: 'Not found',
-  missing_essential: 'Not found or missing essential data'
+  missing_essential: 'Not found or missing domain, size or industry'
+};
+// Etapas que se configuran en un trigger, en orden. Cada una exige la anterior; el
+// análisis de IA sigue a su etapa y no se configura.
+const TRIGGER_SERVICE_STAGES = ['vacancies', 'enrichment', 'decision_makers', 'email', 'phone'];
+const CASCADE_STAGES = ['enrichment', 'decision_makers', 'email', 'phone'];
+// Botones del front que invocan a los triggers a pedido. Un trigger a pedido nuevo
+// necesita su propia HU con el botón que lo invoca.
+const TRIGGER_ENTRY_POINTS = {
+  search_positions: { label: 'Search Positions', where: 'Prospects, Open positions and the company record', sends: 'A company and, optionally, positions and cities.', searchBy: 'both' },
+  run_research: { label: 'Run research', where: 'company record', sends: 'A company. It does not search openings.', searchBy: 'none' }
 };
 const ENGINE_TRIGGERS_SEED = (function buildTriggers() {
-  const usTerms = ENGINE_TERMS_SEED.filter(function (t) { return t.country === 'US'; }).map(function (t) { return t.id; });
-  const esTerms = ENGINE_TERMS_SEED.filter(function (t) { return t.country === 'ES'; }).map(function (t) { return t.id; });
-  const hiringTerms = ENGINE_TERMS_SEED.filter(function (t) { return HIRING_COUNTRIES.indexOf(t.country) >= 0; }).map(function (t) { return t.id; });
   const wk = ['mon', 'tue', 'wed', 'thu', 'fri'];
-  function cities(country) { return GEO_CITIES.filter(function (c) { return c.country === country && c.isActive; }); }
-  // Los días son del trigger: todas sus ciudades se buscan cada día que se activa,
-  // con ventana de un día, para no perder avisos.
-  const usCal = cities('US').map(function (c) { return { cityId: c.id }; });
-  const esCal = cities('ES').map(function (c) { return { cityId: c.id }; });
+  const cascade = function (ids, firstPass) { return ids.map(function (id, i) { return { serviceId: id, pass: i === ids.length - 1 ? null : (firstPass || 'not_found') }; }); };
+  // Servicios de un país: vacantes (todos corren) y etapas en cascada.
+  function svc(vac, opts) {
+    opts = opts || {};
+    return {
+      vacancies: vac || [],
+      enrichment: opts.enrichment ? cascade(opts.enrichment, 'missing_essential') : [],
+      decision_makers: opts.dm ? cascade(opts.dm) : [],
+      email: opts.email ? cascade(opts.email) : [],
+      phone: opts.phone ? cascade(opts.phone) : []
+    };
+  }
+  const fullChain = { enrichment: ['svc-apollo-company', 'svc-brightdata'], dm: ['svc-apollo-people'], email: ['svc-apollo-email'], phone: ['svc-apollo-phone'] };
   return [
     {
       id: 'trg-new-clients', name: 'New clients', description: 'Companies that are not clients yet, detected by the positions Solvo fills.',
-      activation: { mode: 'cron', days: wk.slice(), time: '07:00' }, windowDays: 1, searchBy: 'terms',
-      countries: ['US', 'ES'], locations: usCal.concat(esCal), activeTerms: usTerms.concat(esTerms.slice(0, 18)),
-      vacancyServices: { US: ['svc-indeed'], ES: ['svc-indeed'] },
-      enrichment: [{ serviceId: 'svc-apollo-company', pass: 'missing_essential' }, { serviceId: 'svc-brightdata', pass: null }],
-      decisionMakers: [{ serviceId: 'svc-apollo-people', pass: 'not_found' }, { serviceId: 'svc-hunter', pass: null }],
+      kind: 'scheduled', entryPoint: null, startsFrom: 'terms', searchBy: 'terms',
+      activation: { mode: 'cron', days: wk.slice(), time: '01:00' }, windowDays: 1,
+      countries: ['US', 'ES'],
+      services: { US: svc(['svc-indeed'], fullChain), ES: svc(['svc-indeed'], fullChain) },
       isActive: true, requestable: false
     },
     {
       id: 'trg-current-clients', name: 'Current clients', description: 'Every new opening of the client companies. The Sales Rep of the account only gets the viable ones.',
-      activation: { mode: 'cron', days: wk.slice(), time: '08:00' }, windowDays: 1, searchBy: 'company',
-      countries: ['US'], locations: [], activeTerms: [], companyScope: 'clients',
-      vacancyServices: { US: ['svc-indeed', 'svc-linkedin'] },
-      enrichment: [], decisionMakers: [], isActive: true, requestable: false
+      kind: 'scheduled', entryPoint: null, startsFrom: 'clients', searchBy: 'company',
+      activation: { mode: 'cron', days: wk.slice(), time: '01:00' }, windowDays: 1,
+      countries: ['US'],
+      services: { US: svc(['svc-indeed']) },
+      isActive: true, requestable: false
     },
     {
-      id: 'trg-on-demand', name: 'On demand', description: 'A search a user requests from the platform, by company or by position and location.',
-      activation: { mode: 'request' }, windowDays: 1, searchBy: 'both',
-      countries: ['US', 'ES'], locations: cities('US').concat(cities('ES')).map(function (c) { return { cityId: c.id }; }),
-      activeTerms: usTerms.concat(esTerms),
-      vacancyServices: { US: ['svc-indeed', 'svc-linkedin'], ES: ['svc-indeed'] },
-      enrichment: [], decisionMakers: [], isActive: true, requestable: true
-    },
-    {
-      id: 'trg-research', name: 'On-demand research', description: 'Research of one company requested from its record: enrichment, qualification and decision makers.',
-      activation: { mode: 'request' }, windowDays: null, searchBy: 'none',
-      countries: ['US', 'ES'], locations: [], activeTerms: [], vacancyServices: {},
-      enrichment: [{ serviceId: 'svc-apollo-company', pass: 'missing_essential' }, { serviceId: 'svc-brightdata', pass: null }],
-      decisionMakers: [{ serviceId: 'svc-apollo-people', pass: 'not_found' }, { serviceId: 'svc-hunter', pass: null }],
+      id: 'trg-on-demand', name: 'On demand', description: 'The openings of one company, requested from Search Positions, optionally narrowed to some positions and cities.',
+      kind: 'request', entryPoint: 'search_positions', startsFrom: null, searchBy: 'both',
+      activation: { mode: 'request' }, windowDays: 1,
+      countries: ['US', 'ES', 'CO', 'MX', 'AR', 'PE', 'PH'],
+      services: { US: svc(['svc-indeed']), ES: svc(['svc-indeed']), CO: svc(['svc-indeed']), MX: svc(['svc-indeed']), AR: svc(['svc-indeed']), PE: svc(['svc-indeed']), PH: svc(['svc-indeed']) },
       isActive: true, requestable: true
     },
     {
-      id: 'trg-hiring-countries', name: 'Hiring countries', description: 'Openings in the countries where Solvo sources and hires talent.',
-      activation: { mode: 'cron', days: wk.slice(), time: '06:00' }, windowDays: 1, searchBy: 'terms',
+      id: 'trg-research', name: 'On-demand research', description: 'Research of one company requested from its record: enrichment, qualification and, if asked, decision makers.',
+      kind: 'request', entryPoint: 'run_research', startsFrom: null, searchBy: 'none',
+      activation: { mode: 'request' }, windowDays: null,
+      countries: ['US', 'ES'],
+      services: { US: svc([], fullChain), ES: svc([], fullChain) },
+      isActive: true, requestable: true
+    },
+    {
+      id: 'trg-hiring-countries', name: 'Hiring countries', description: 'Openings in the countries where Solvo sources and hires talent, to know each market.',
+      kind: 'scheduled', entryPoint: null, startsFrom: 'terms', searchBy: 'terms',
+      activation: { mode: 'cron', days: wk.slice(), time: '01:00' }, windowDays: 1,
       countries: HIRING_COUNTRIES.slice(),
-      locations: GEO_CITIES.filter(function (c) { return c.isActive && HIRING_COUNTRIES.indexOf(c.country) >= 0; }).map(function (c) { return { cityId: c.id }; }),
-      activeTerms: hiringTerms,
-      vacancyServices: { CO: ['svc-indeed', 'svc-computrabajo', 'svc-linkedin'], MX: ['svc-indeed', 'svc-computrabajo', 'svc-linkedin'], AR: ['svc-indeed', 'svc-computrabajo', 'svc-linkedin'], PE: ['svc-indeed', 'svc-computrabajo', 'svc-linkedin'], GT: ['svc-computrabajo', 'svc-linkedin'], KE: ['svc-linkedin'], PH: ['svc-indeed', 'svc-linkedin'] },
-      // Sus empresas se guardan siempre, se enriquecen y se analizan, para el análisis de datos posterior.
-      enrichment: [{ serviceId: 'svc-apollo-company', pass: 'missing_essential' }, { serviceId: 'svc-brightdata', pass: null }],
-      decisionMakers: [], isActive: true, requestable: false
+      services: { CO: svc(['svc-indeed']), MX: svc(['svc-indeed']), AR: svc(['svc-indeed']), PE: svc(['svc-indeed']), PH: svc(['svc-indeed']) },
+      isActive: false, requestable: false
     }
   ];
 })();
@@ -4420,7 +4479,7 @@ const ENGINE_PROMPTS_SEED = (function buildPrompts() {
     const sales = c.group === 'sales';
     const list = [
       { svc: 'svc-vacancy-analysis', name: 'Remote viability',
-        text: 'Normalize the posting from ' + c.name + ' (' + c.language + '): map it to a catalog position, read the location, modality, seniority, languages and up to 10 skills. When the posting states a salary, keep it with its currency (' + c.currency + ') and period, and calculate the annual salary in USD. Decide whether the role can be filled with remote talent and give your confidence and reason.' },
+        text: 'Normalize the posting from ' + c.name + ' (' + c.language + '): map it to a catalog position, read the location, modality, seniority, languages and up to 10 skills. When the posting states a salary, keep it in its currency (' + c.currency + ') with its period: hour, day, week, month or year. Decide whether the role can be filled with remote talent and give your confidence and reason.' },
       { svc: 'svc-company-analysis', name: 'Company consolidation',
         text: 'Merge the company data from every source into one record, verify it is the company that published the opening and classify its type: direct employer, staffing agency or government.' },
       { svc: 'svc-company-analysis', name: 'ICP qualification',
@@ -4467,7 +4526,7 @@ const OUTREACH_SCHEDULES = engineLoad('r4Outreach', OUTREACH_SCHEDULES_SEED);
   company({ id: 'comp-201', name: 'Andes Contact Center', industry: 'BPO', industryCode: 'professional_services', location: 'Bogotá, Bogotá, D.C.', countryCode: 'CO', divisionCode: 'CO-DC', city: 'Bogotá', website: 'https://andescontact.co', sizeEmployees: 420, icpScore: null, leadSignals: [], isResearched: true, researchedAt: daysAgoStr(0), isExcluded: false, remoteViable: true, comercialId: null, sdrId: null, createdAt: daysAgoStr(1), contactsCount: 0 });
   company({ id: 'comp-202', name: 'Pacífica BPO', industry: '', industryCode: null, location: 'Makati, National Capital Region', countryCode: 'PH', divisionCode: 'PH-00', city: null, website: null, sizeEmployees: null, icpScore: null, leadSignals: [], isResearched: false, researchedAt: null, isExcluded: false, remoteViable: true, comercialId: null, sdrId: null, createdAt: daysAgoStr(2), contactsCount: 0 });
   company({ id: 'comp-203', name: 'Grupo Ferrara', industry: '', industryCode: null, location: 'Ciudad de México, Ciudad de México', countryCode: 'MX', divisionCode: 'MX-CMX', city: 'Ciudad de México', website: null, sizeEmployees: null, icpScore: null, leadSignals: [], isResearched: false, researchedAt: null, isExcluded: false, remoteViable: true, comercialId: null, sdrId: null, createdAt: daysAgoStr(3), contactsCount: 0 });
-  company({ id: 'comp-204', name: 'Kilima Software', industry: '', industryCode: null, location: 'Nairobi, Nairobi City', countryCode: 'KE', divisionCode: 'KE-30', city: 'Nairobi', website: null, sizeEmployees: null, icpScore: null, leadSignals: [], isResearched: false, researchedAt: null, isExcluded: false, remoteViable: true, comercialId: null, sdrId: null, createdAt: daysAgoStr(4), contactsCount: 0 });
+  company({ id: 'comp-204', name: 'Visayas Software Labs', industry: '', industryCode: null, location: 'Cebu City, Central Visayas', countryCode: 'PH', divisionCode: 'PH-07', city: 'Cebu City', website: null, sizeEmployees: null, icpScore: null, leadSignals: [], isResearched: false, researchedAt: null, isExcluded: false, remoteViable: true, comercialId: null, sdrId: null, createdAt: daysAgoStr(4), contactsCount: 0 });
   company({ id: 'comp-205', name: 'Córdoba Dev Studio', industry: '', industryCode: null, location: 'Córdoba, Córdoba', countryCode: 'AR', divisionCode: 'AR-X', city: 'Córdoba', website: null, sizeEmployees: null, icpScore: null, leadSignals: [], isResearched: false, researchedAt: null, isExcluded: false, remoteViable: true, comercialId: null, sdrId: null, createdAt: daysAgoStr(5), contactsCount: 0 });
 
   MOCK_CONTACTS.push(
@@ -4490,7 +4549,7 @@ const OUTREACH_SCHEDULES = engineLoad('r4Outreach', OUTREACH_SCHEDULES_SEED);
   vacancy({ id: 'vac-201', title: 'Asesor de servicio al cliente bilingüe', companyId: 'comp-201', positionId: 'pos-04', searchText: 'asesor de servicio al cliente', sourcePortal: 'computrabajo', countryCode: 'CO', divisionCode: 'CO-DC', cityId: 'co-bogota', location: 'Bogotá', workModality: 'onsite', jobUrl: 'https://co.computrabajo.com/ofertas-de-trabajo/oferta-de-trabajo-de-asesor-bilingue-3F1A9C', remoteViable: true, aiConfidence: 0.9, aiReasons: ['Inbound English support for a US client over voice and chat.'], salaryPublished: { min: 3200000, max: 3800000, currency: 'COP', period: 'month' }, salaryMinUsd: 9600, salaryMaxUsd: 11400, languages: ['Spanish', 'English'], seniorityLevel: 'entry', department: 'Customer Service', skills: 'English C1, CRM, Chat support', description: 'Atención de clientes de EE. UU. por voz y chat en inglés.', triggerIds: ['trg-hiring-countries'], extraSources: ['svc-indeed'], hoursAgo: 9 });
   vacancy({ id: 'vac-202', title: 'Customer Service Representative', companyId: 'comp-202', positionId: 'pos-04', searchText: 'customer service representative', sourcePortal: 'indeed', countryCode: 'PH', divisionCode: 'PH-00', cityId: 'ph-makati', location: 'Makati', workModality: 'onsite', jobUrl: 'https://ph.indeed.com/viewjob?jk=0e7b5c11d9a4f862', remoteViable: true, aiConfidence: 0.93, aiReasons: ['Voice support for a US healthcare account; fully systems-based.'], salaryPublished: { min: 25000, max: 30000, currency: 'PHP', period: 'month' }, salaryMinUsd: 5200, salaryMaxUsd: 6240, languages: ['English'], seniorityLevel: 'entry', department: 'Customer Service', skills: 'Voice support, Healthcare accounts', description: 'Handle inbound calls for a US healthcare provider.', triggerIds: ['trg-hiring-countries'], hoursAgo: 40 });
   vacancy({ id: 'vac-203', title: 'Analista contable', companyId: 'comp-203', positionId: 'pos-01', searchText: 'analista contable', sourcePortal: 'computrabajo', countryCode: 'MX', divisionCode: 'MX-CMX', cityId: 'mx-cdmx', location: 'Ciudad de México', workModality: 'hybrid', jobUrl: 'https://mx.computrabajo.com/ofertas-de-trabajo/oferta-de-trabajo-de-analista-contable-8B21D0', remoteViable: true, aiConfidence: 0.85, aiReasons: ['Month-end close and reconciliations on CONTPAQi; hybrid by choice.'], salaryPublished: { min: 18000, max: 22000, currency: 'MXN', period: 'month' }, salaryMinUsd: 11900, salaryMaxUsd: 14540, languages: ['Spanish'], seniorityLevel: 'mid', department: 'Finance', skills: 'CONTPAQi, Month-end close', description: 'Cierre contable mensual, conciliaciones y declaraciones.', triggerIds: ['trg-hiring-countries'], hoursAgo: 55 });
-  vacancy({ id: 'vac-204', title: 'Software Developer', companyId: 'comp-204', positionId: 'pos-21', searchText: 'software developer', sourcePortal: 'linkedin', countryCode: 'KE', divisionCode: 'KE-30', cityId: 'ke-nairobi', location: 'Nairobi', workModality: 'remote', jobUrl: 'https://www.linkedin.com/jobs/view/3911824405', remoteViable: true, aiConfidence: 0.95, aiReasons: ['Fully remote product team.'], salaryPublished: { min: 150000, max: 220000, currency: 'KES', period: 'month' }, salaryMinUsd: 13950, salaryMaxUsd: 20460, languages: ['English'], seniorityLevel: 'mid', department: 'Engineering', skills: 'Python, Django, PostgreSQL', description: 'Build payment features for a pan-African fintech.', triggerIds: ['trg-hiring-countries'], hoursAgo: 70 });
+  vacancy({ id: 'vac-204', title: 'Software Developer', companyId: 'comp-204', positionId: 'pos-21', searchText: 'software developer', sourcePortal: 'indeed', countryCode: 'PH', divisionCode: 'PH-07', cityId: 'ph-cebu', location: 'Cebu City', workModality: 'remote', jobUrl: 'https://ph.indeed.com/viewjob?jk=5a8d2e71c4b09f13', remoteViable: true, aiConfidence: 0.95, aiReasons: ['Fully remote product team.'], salaryPublished: { min: 60000, max: 85000, currency: 'PHP', period: 'month' }, salaryMinUsd: 12480, salaryMaxUsd: 17680, languages: ['English'], seniorityLevel: 'mid', department: 'Engineering', skills: 'Python, Django, PostgreSQL', description: 'Build payment features for a Southeast Asian fintech.', triggerIds: ['trg-hiring-countries'], hoursAgo: 70 });
   vacancy({ id: 'vac-205', title: 'Desarrollador full stack', companyId: 'comp-205', positionId: 'pos-21', searchText: 'desarrollador full stack', sourcePortal: 'linkedin', countryCode: 'AR', divisionCode: 'AR-X', cityId: 'ar-cordoba', location: 'Córdoba', workModality: 'remote', jobUrl: 'https://www.linkedin.com/jobs/view/3912003571', remoteViable: true, aiConfidence: 0.91, aiReasons: ['Remote-first studio working for US clients.'], salaryPublished: { min: 1800, max: 2400, currency: 'USD', period: 'month' }, salaryMinUsd: 21600, salaryMaxUsd: 28800, languages: ['Spanish', 'English'], seniorityLevel: 'senior', department: 'Engineering', skills: 'React, Node.js, AWS', description: 'Desarrollo de producto para clientes de EE. UU., en dólares.', triggerIds: ['trg-hiring-countries'], hoursAgo: 96 });
   vacancy({ id: 'vac-206', title: 'Agente de call center bilingüe', companyId: 'comp-201', positionId: 'pos-04', searchText: 'agente de call center bilingüe', sourcePortal: 'computrabajo', countryCode: 'CO', divisionCode: 'CO-ANT', cityId: 'co-medellin', location: 'Medellín', workModality: 'onsite', jobUrl: 'https://co.computrabajo.com/ofertas-de-trabajo/oferta-de-trabajo-de-agente-bilingue-77C0E2', remoteViable: false, aiConfidence: 0.78, aiReasons: ['Requires on-site badge access for a regulated bank account.'], salaryPublished: { min: 2600000, max: null, currency: 'COP', period: 'month' }, salaryMinUsd: 7800, salaryMaxUsd: null, languages: ['Spanish', 'English'], seniorityLevel: 'entry', department: 'Customer Service', skills: 'English B2, Banking', description: 'Atención bilingüe para un banco, en sede.', triggerIds: ['trg-hiring-countries'], hoursAgo: 20 });
 })();
@@ -4514,6 +4573,7 @@ const COMPANY_STATES = {
 const DM_STATES = {
   found: { label: 'Found', tone: 'neutral' },
   analyzed: { label: 'Analyzed', tone: 'neutral' },
+  not_selected: { label: 'Not selected', tone: 'neutral' },
   with_contact: { label: 'With contact', tone: 'success' },
   discarded: { label: 'Discarded', tone: 'danger' },
   contacted: { label: 'Contacted', tone: 'info' }
@@ -4591,10 +4651,12 @@ const PORTAL_SERVICE = { indeed: 'svc-indeed', linkedin: 'svc-linkedin', computr
     const role = ct.roleCode ? decisionRole(ct.roleCode) : null;
     if (role) ct.decisionLevel = role.level;
     const company = MOCK_COMPANIES.find(function (c) { return c.id === ct.companyId; });
-    if (!ct.providers) ct.providers = ct.roleCode ? { person: 'svc-apollo-people', email: ct.emailVerification === 'valid' ? 'svc-hunter' : 'svc-apollo-people', phone: ct.phone ? 'svc-apollo-people' : null } : null;
+    if (!ct.providers) ct.providers = ct.roleCode ? { person: 'svc-apollo-people', email: 'svc-apollo-email', phone: ct.phone ? 'svc-apollo-phone' : null } : null;
     if (!ct.roleCode) ct.dmState = null;
     else if (company && company.lastContactedAt && ct.emailVerification === 'valid') ct.dmState = 'contacted';
     else if (ct.emailVerification === 'valid' || ct.emailVerification === 'accept_all') ct.dmState = 'with_contact';
+    // Un rol que no recibe correo ni lleva búsqueda de teléfono no se selecciona para ningún canal.
+    else if (role && !role.sendsEmail && !role.findsPhone) ct.dmState = 'not_selected';
     else ct.dmState = 'analyzed';
     ct.emailsSent = ct.dmState === 'contacted' ? 1 : 0;
     ct.unsubscribed = false;
@@ -4641,7 +4703,7 @@ const ENTITY_HISTORY = [];
     const at = (ct.analyzedAt || ct.createdAt || daysAgoIso(5)) + (String(ct.analyzedAt || '').length === 10 ? 'T12:00:00.000Z' : '');
     push('decision_maker', ct.id, null, 'found', (ct.providers && ct.providers.person) || 'svc-apollo-people', 'trg-new-clients', at);
     push('decision_maker', ct.id, 'found', 'analyzed', 'svc-dm-analysis', 'trg-new-clients', plus(at, 2), 'Role ' + (decisionRole(ct.roleCode) || { label: ct.roleCode }).label + '.');
-    if (ct.dmState === 'with_contact' || ct.dmState === 'contacted') push('decision_maker', ct.id, 'analyzed', 'with_contact', 'svc-contact', 'trg-new-clients', plus(at, 3));
+    if (ct.dmState === 'with_contact' || ct.dmState === 'contacted') push('decision_maker', ct.id, 'analyzed', 'with_contact', 'svc-apollo-email', 'trg-new-clients', plus(at, 3));
     if (ct.dmState === 'contacted') push('decision_maker', ct.id, 'with_contact', 'contacted', 'svc-outreach-us', null, plus(at, 60 * 20), 'Cold email · United States.');
   });
   function daysAgoIso(n) { return new Date(Date.now() - n * 86400000).toISOString().slice(0, 10); }
@@ -4656,37 +4718,43 @@ function getEntityHistory(entity, id) {
 const EXECUTION_STATUS = {
   completed: { label: 'Completed', tone: 'success' },
   running: { label: 'Running', tone: 'info' },
-  with_retries: { label: 'Completed with retries', tone: 'warning' },
-  failed: { label: 'Failed', tone: 'danger' }
+  with_failures: { label: 'Completed with failures', tone: 'warning' },
+  failed: { label: 'Failed', tone: 'danger' },
+  rejected: { label: 'Rejected', tone: 'neutral' }
 };
 const ENGINE_EXECUTIONS = (function buildExecutions() {
   const out = [];
   let n = 0;
   const shape = {
     'trg-new-clients': { searches: 180, vacancies: 340, viable: 190, companies: 120, qualified: 46, dms: 61, cost: 6.4, hours: 5.2 },
-    'trg-current-clients': { searches: 158, vacancies: 95, viable: 58, companies: 0, qualified: 0, dms: 0, cost: 0.9, hours: 1.1 },
-    'trg-hiring-countries': { searches: 96, vacancies: 410, viable: 260, companies: 150, qualified: 0, dms: 0, cost: 2.6, hours: 3.1 }
+    'trg-current-clients': { searches: 158, vacancies: 95, viable: 58, companies: 0, qualified: 0, dms: 0, cost: 0.9, hours: 1.1 }
   };
+  // Cada activación es por país: el trigger se activa a su hora en la zona de cada país.
+  const share = { US: 0.72, ES: 0.28 };
   for (let d = 0; d < 14; d++) {
     const day = new Date(Date.now() - d * 86400000);
     const wd = day.getDay();
     if (wd === 0 || wd === 6) continue;
     Object.keys(shape).forEach(function (tid, ti) {
-      const s = shape[tid];
       const trig = ENGINE_TRIGGERS_SEED.find(function (t) { return t.id === tid; });
-      const start = new Date(day); const hh = Number(trig.activation.time.split(':')[0]);
-      start.setHours(hh, 0, 0, 0);
-      if (start.getTime() > Date.now()) return;
-      const f = 0.8 + seededNoise(d * 7 + ti) * 0.4;
-      n += 1;
-      const running = d === 0 && tid === 'trg-new-clients' && Date.now() - start.getTime() < s.hours * 3600000;
-      const status = running ? 'running' : (d === 3 && tid === 'trg-new-clients' ? 'with_retries' : 'completed');
-      out.push({
-        id: 'ex-' + String(n).padStart(4, '0'), triggerId: tid, requestedBy: 'cron', startedAt: start.toISOString(),
-        endedAt: running ? null : new Date(start.getTime() + s.hours * f * 3600000).toISOString(), status: status,
-        counts: { searches: Math.round(s.searches * (running ? 0.6 : 1)), vacancies: Math.round(s.vacancies * f * (running ? 0.6 : 1)), viable: Math.round(s.viable * f * (running ? 0.5 : 1)), companies: Math.round(s.companies * f), qualified: Math.round(s.qualified * f), decisionMakers: Math.round(s.dms * f * (running ? 0.3 : 1)) },
-        costUsd: Math.round(s.cost * f * 100) / 100,
-        note: status === 'with_retries' ? 'Bright Data answered with errors for 40 minutes; 23 companies waited and were retried without being charged twice.' : null
+      trig.countries.forEach(function (cc, ci) {
+        const k = trig.countries.length > 1 ? share[cc] || 0.5 : 1;
+        const s0 = shape[tid], s = {};
+        Object.keys(s0).forEach(function (key) { s[key] = key === 'hours' ? s0[key] : s0[key] * k; });
+        const start = new Date(day); const hh = Number(trig.activation.time.split(':')[0]);
+        start.setHours(hh + (cc === 'ES' ? 0 : 6), 0, 0, 0);
+        if (start.getTime() > Date.now()) return;
+        const f = 0.8 + seededNoise(d * 7 + ti * 3 + ci) * 0.4;
+        n += 1;
+        const running = d === 0 && tid === 'trg-new-clients' && cc === 'US' && Date.now() - start.getTime() < s.hours * 3600000;
+        const status = running ? 'running' : (d === 3 && tid === 'trg-new-clients' && cc === 'US' ? 'with_failures' : 'completed');
+        out.push({
+          id: 'ex-' + String(n).padStart(4, '0'), triggerId: tid, country: cc, requestedBy: 'cron', startedAt: start.toISOString(),
+          endedAt: running ? null : new Date(start.getTime() + s.hours * f * 3600000).toISOString(), status: status,
+          counts: { searches: Math.round(s.searches * (running ? 0.6 : 1)), vacancies: Math.round(s.vacancies * f * (running ? 0.6 : 1)), viable: Math.round(s.viable * f * (running ? 0.5 : 1)), companies: Math.round(s.companies * f * (running ? 0.4 : 1)), qualified: Math.round(s.qualified * f * (running ? 0.4 : 1)), dms: Math.round(s.dms * f * (running ? 0.3 : 1)) },
+          costUsd: Math.round(s.cost * f * 100) / 100,
+          note: status === 'with_failures' ? 'Bright Data answered with errors for 40 minutes; 23 companies waited and were retried without being charged twice.' : null
+        });
       });
     });
   }
@@ -4706,35 +4774,35 @@ function getInvocations(executionId) {
     k += 1;
     out.push({ id: executionId + '-' + k, serviceId: serviceId, params: params, result: result, amount: amount, unit: svc ? svc.unit : '', costUsd: svc ? Math.round(amount * svc.unitCostUsd * 10000) / 10000 : 0, at: new Date(startTs + minutes * 60000).toISOString(), requestedBy: ex.requestedBy || 'cron' });
   }
-  const cities = (trig && trig.locations || []).slice(0, 6);
-  cities.forEach(function (l, i) {
-    const city = GEO_CITIES.find(function (c) { return c.id === l.cityId; });
-    if (!city) return;
-    (trig.vacancyServices[city.country] || []).forEach(function (sid, j) {
-      const terms = ENGINE_TERMS.filter(function (t) { return t.country === city.country && trig.activeTerms.indexOf(t.id) >= 0; });
+  const countries = trig ? (ex.country ? [ex.country] : trig.countries) : [];
+  const cities = trig && trig.searchBy !== 'company' && trig.searchBy !== 'none'
+    ? countries.reduce(function (acc, cc) { return acc.concat(triggerCities(trig, cc)); }, []).slice(0, 6) : [];
+  cities.forEach(function (city, i) {
+    triggerStageIds(trig, city.country, 'vacancies').forEach(function (sid, j) {
+      const terms = activeTermsIn(city.country);
       const term = terms[(seed + i) % Math.max(terms.length, 1)];
       inv(sid, (term ? '"' + term.text + '" · ' : '') + city.name + ' · last ' + (trig.windowDays || 1) + ' day', i === 2 && j === 0 && seed % 3 === 0 ? 'retried' : 'ok', 1 + ((seed + i + j) % 3), 2 + i * 3 + j);
     });
   });
   if (trig && trig.searchBy === 'company') {
     ['TechCorp Solutions', 'NovaTech Industries', 'GlobalHealth Inc'].forEach(function (name, i) {
-      (trig.vacancyServices.US || []).forEach(function (sid, j) { inv(sid, name + ' · last 1 day', 'ok', 1, 1 + i * 2 + j); });
+      triggerStageIds(trig, 'US', 'vacancies').forEach(function (sid, j) { inv(sid, name + ' · last 1 day', 'ok', 1, 1 + i * 2 + j); });
     });
   }
-  inv('svc-vacancy-analysis', (ex.counts ? ex.counts.vacancies : 3) + ' postings', 'ok', 1800 * Math.max(1, ex.counts ? ex.counts.vacancies : 3), 25);
-  if (trig && trig.enrichment.length) {
+  if (trig && trig.searchBy !== 'none') inv('svc-vacancy-analysis', (ex.counts ? ex.counts.vacancies : 3) + ' postings', 'ok', 1800 * Math.max(1, ex.counts ? ex.counts.vacancies : 3), 25);
+  if (triggerUsesStage(trig, 'enrichment')) {
     inv('svc-apollo-company', 'Meridian Logistics · meridianlog.com', 'ok', 1, 31);
     inv('svc-apollo-company', 'Harbor Point Services · no domain · US', 'not_found', 1, 32);
-    inv('svc-brightdata', 'Harbor Point Services · US', ex.status === 'with_retries' ? 'retried' : 'ok', 1, 33);
+    inv('svc-brightdata', 'Harbor Point Services · US', ex.status === 'with_failures' ? 'retried' : 'ok', 1, 33);
     inv('svc-company-analysis', '3 companies', 'ok', 5400, 36);
   }
-  if (trig && trig.decisionMakers.length) {
+  if (triggerUsesStage(trig, 'decision_makers')) {
     inv('svc-apollo-people', 'meridianlog.com · operations, finance', 'ok', 2, 41);
     inv('svc-apollo-people', 'summitedu.org · operations', 'not_found', 1, 42);
-    inv('svc-hunter', 'summitedu.org · operations', 'ok', 1, 43);
-    inv('svc-dm-analysis', '5 people', 'ok', 3200, 46);
-    inv('svc-contact', 'Karen White · COO', 'ok', 1, 48);
+    inv('svc-dm-analysis', '2 people', 'ok', 3200, 46);
   }
+  if (triggerUsesStage(trig, 'email')) inv('svc-apollo-email', 'Karen White · COO', 'ok', 1, 48);
+  if (triggerUsesStage(trig, 'phone')) inv('svc-apollo-phone', 'Karen White · COO', 'not_found', 1, 49);
   return out;
 }
 
@@ -4779,6 +4847,32 @@ const CREATED_COMPANIES = engineLoad('r4CreatedCompanies', []);
 CREATED_COMPANIES.forEach(function (c) {
   if (!MOCK_COMPANIES.some(function (x) { return x.id === c.id; })) MOCK_COMPANIES.push(c);
 });
+// Puestos vacíos que un Sales Rep o un SDR tomó al buscar las vacantes de una empresa existente
+// (HUSPL-2.3): { companyId: { role, userId } }. Se guardan para que la ficha abra ya asignada.
+const SLOT_TAKES = engineLoad('r4SlotTakes', {});
+function applySlotTake(company, take) {
+  const recs = [company].concat(MOCK_VACANCIES.filter(function (v) { return v.companyId === company.id; }));
+  recs.forEach(function (r) {
+    if (take.role === 'comercial' && !salesRepIdsOf(r).length) { r.comercialId = take.userId; r.comercialIds = [take.userId]; if (r !== company) r.comercialType = 'inherited'; }
+    if (take.role === 'sdr' && !r.sdrId) { r.sdrId = take.userId; if (r !== company) r.sdrType = 'inherited'; }
+  });
+}
+Object.keys(SLOT_TAKES).forEach(function (id) {
+  const c = MOCK_COMPANIES.find(function (x) { return x.id === id; });
+  if (c) applySlotTake(c, SLOT_TAKES[id]);
+});
+// Al enviar la búsqueda, el Sales Rep o el SDR toma la empresa si su puesto estaba vacío.
+// Coordinator, Supervisor y Administrator no cambian la asignación de una empresa existente.
+function takeEmptySlot(company) {
+  const user = getCurrentUser();
+  if (!user || !company || (user.role !== 'comercial' && user.role !== 'sdr')) return false;
+  const empty = user.role === 'comercial' ? !salesRepIdsOf(company).length : !company.sdrId;
+  if (!empty) return false;
+  SLOT_TAKES[company.id] = { role: user.role, userId: user.id };
+  applySlotTake(company, SLOT_TAKES[company.id]);
+  engineSave('r4SlotTakes', SLOT_TAKES);
+  return true;
+}
 function registerCreatedCompany(company) {
   if (!MOCK_COMPANIES.some(function (x) { return x.id === company.id; })) MOCK_COMPANIES.push(company);
   CREATED_COMPANIES.push(company);
@@ -4797,10 +4891,54 @@ function countryName(code) { const c = engineCountry(code); return c ? c.name : 
 function divisionName(code) { const d = GEO_DIVISIONS.find(function (x) { return x.code === code; }); return d ? d.name : (code || ''); }
 function cityName(id) { const c = GEO_CITIES.find(function (x) { return x.id === id; }); return c ? c.name : ''; }
 function engineTrigger(id) { return ENGINE_TRIGGERS.find(function (t) { return t.id === id; }) || null; }
+// Un botón que invoca a un trigger a pedido queda deshabilitado mientras ese trigger está inactivo.
+const ENTRY_BUTTONS = [
+  { triggerId: 'trg-on-demand', selector: '[onclick*="openScrapePopup"], [onclick*="scrapeThisCompany"]' },
+  { triggerId: 'trg-research', selector: '[onclick*="openResearchRequest"]' }
+];
+function syncEntryButtons() {
+  ENTRY_BUTTONS.forEach(function (b) {
+    const t = engineTrigger(b.triggerId);
+    const off = !t || !t.isActive;
+    document.querySelectorAll(b.selector).forEach(function (el) {
+      el.disabled = off;
+      if (off) el.title = (t ? t.name : 'The trigger') + ' is inactive (Settings › Triggers)';
+    });
+  });
+}
+if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', function () { setTimeout(syncEntryButtons, 0); });
+// Servicios de una etapa del trigger en un país (en orden).
+function triggerStage(t, country, stage) {
+  const s = (t && t.services && t.services[country]) || {};
+  return s[stage] || [];
+}
+function triggerStageIds(t, country, stage) {
+  return triggerStage(t, country, stage).map(function (x) { return typeof x === 'string' ? x : x.serviceId; });
+}
+// La etapa se usa en algún país del trigger.
+function triggerUsesStage(t, stage) {
+  return !!t && (t.countries || []).some(function (c) { return triggerStage(t, c, stage).length > 0; });
+}
+function serviceEnabledIn(serviceId, country) {
+  const s = ENGINE_SERVICES.find(function (x) { return x.id === serviceId; });
+  return !!s && (s.countries || []).indexOf(country) >= 0;
+}
+// Ciudades donde busca el trigger: las activas de sus países (o de uno).
+function triggerCities(t, country) {
+  return GEO_CITIES.filter(function (c) { return c.isActive && (country ? c.country === country : (t.countries || []).indexOf(c.country) >= 0); });
+}
+// Términos con que busca: los del país cuya posición está activa (Positions & terms).
+function activeTermsIn(country, positionId) {
+  return ENGINE_TERMS.filter(function (x) {
+    if (x.country !== country || (positionId && x.positionId !== positionId)) return false;
+    const p = POSITIONS_CATALOG.find(function (y) { return y.id === x.positionId; });
+    return !p || p.isActive !== false;
+  });
+}
 function triggerName(id) { const t = engineTrigger(id); return t ? t.name : (id || ''); }
 function engineService(id) { return ENGINE_SERVICES.find(function (s) { return s.id === id; }) || null; }
 function serviceName(id) { const s = engineService(id); return s ? s.name : (id || ''); }
-function serviceLabel(id) { const s = engineService(id); return s ? (s.provider && s.provider !== s.name ? s.name + ' · ' + s.provider : s.name) : (id || ''); }
+function serviceLabel(id) { const s = engineService(id); return s ? (s.provider && s.name.indexOf(s.provider) < 0 ? s.name + ' · ' + s.provider : s.name) : (id || ''); }
 function stageLabel(key) { const s = ENGINE_STAGES.find(function (x) { return x.key === key; }); return s ? s.label : key; }
 function servicesForStage(stage) {
   return ENGINE_SERVICES.filter(function (s) { return s.stage === stage; });
@@ -4831,6 +4969,8 @@ function placeLabel(record, withCountry) {
      searchLocations(q, opts)  → [{ value, label, note }] — opts: { exclude, divisions, cities, limit }
      locationMatches(rec, ids) → la vacante o la sede está en alguna de las ubicaciones
      locationItems(countries)  → opciones del selector y del criterio Locations */
+// Aviso de Locations antes de escribir: el selector no despliega el catálogo entero.
+const LOCATION_TYPE_HINT = 'Type a city or state to see matches.';
 function foldText(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim(); }
 
 function locationOf(id) {
@@ -4924,16 +5064,21 @@ function locationsChip(ids) {
 // Buscador de un criterio de opción múltiple del popup de filtros (`searchable: true`):
 // oculta las casillas que no coinciden por etiqueta o nota, sin tildes ni mayúsculas, y
 // avisa cuando no queda ninguna. No repinta: las casillas marcadas siguen como estaban.
-function filterPanelOptions(panel, query) {
+// Con `typeHint` (criterio `typeToSearch`) no lista nada hasta que se escribe: sin texto quedan
+// a la vista solo las marcadas y el aviso dice qué escribir.
+function filterPanelOptions(panel, query, typeHint) {
   const q = foldText(query);
   let shown = 0;
   panel.querySelectorAll('.op-option').forEach(function (o) {
-    const hit = !q || foldText(o.textContent).indexOf(q) !== -1;
+    const hit = q ? foldText(o.textContent).indexOf(q) !== -1 : (!typeHint || o.classList.contains('is-checked'));
     o.hidden = !hit;
     if (hit) shown += 1;
   });
   const empty = panel.querySelector('.op-options-empty');
-  if (empty) empty.hidden = shown > 0;
+  if (!empty) return;
+  if (!empty.dataset.text) empty.dataset.text = empty.textContent;
+  empty.textContent = typeHint && !q && panel.querySelectorAll('.op-option').length ? typeHint : empty.dataset.text;
+  empty.hidden = shown > 0;
 }
 
 // Opciones de Locations para los países dados, en el orden de ENGINE_COUNTRIES: cada
