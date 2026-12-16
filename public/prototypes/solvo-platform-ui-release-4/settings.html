@@ -154,7 +154,7 @@
               <div class="st-sectionhead">
                 <div>
                   <h3 class="st-sectiontitle">Positions &amp; terms</h3>
-                  <p class="st-sectionsub">The position catalog and its search terms by country.</p>
+                  <p class="st-sectionsub">The position catalog: name, areas and search terms by country. Each trigger chooses which positions it searches.</p>
                 </div>
                 <button class="op-btn-apply" onclick="openPositionModal()">New position</button>
               </div>
@@ -576,6 +576,9 @@
     const entryOf = t => TRIGGER_ENTRY_POINTS[t.entryPoint] || null;
     const searchesOpenings = t => t.searchBy !== 'none';
     let trgDraft = null, trgTab = 'general', trgDirty = false, trgCountryTab = null;
+    let trgPosQ = '', trgPosFilter = 'all';
+    // Busca por términos (programado desde términos, o A pedido): elige sus posiciones.
+    const usesPositions = t => t.searchBy === 'terms' || t.searchBy === 'both';
 
     function startsLabel(t) {
       if (isSched(t)) return STARTS_FROM[t.startsFrom] || '—';
@@ -603,6 +606,7 @@
     function triggerErrors(t) {
       const errs = [];
       if (!t.countries.length) errs.push('Add at least one country');
+      if (usesPositions(t) && !(t.positionIds || []).length) errs.push('Choose at least one position');
       t.countries.forEach(cc => {
         const n = countryName(cc);
         const first = stagesOf(t)[0];
@@ -622,9 +626,9 @@
       if (searchesOpenings(t) && !promptsOf(cc, 'svc-vacancy-analysis').length) w.push('No vacancy analysis prompt: openings wait until there is one');
       if (triggerStage(t, cc, 'enrichment').length && !promptsOf(cc, 'svc-company-analysis').length) w.push('No company analysis prompt');
       if (triggerStage(t, cc, 'decision_makers').length && !promptsOf(cc, 'svc-dm-analysis').length) w.push('No decision-maker analysis prompt');
-      if (isSched(t) && t.startsFrom === 'terms') {
+      if (usesPositions(t)) {
         if (!triggerCities(t, cc).length) w.push('No active cities in Geography');
-        if (!activeTermsIn(cc).length) w.push('No terms of active positions');
+        if ((t.positionIds || []).length && !triggerTerms(t, cc).length) w.push('Its positions have no terms in this country');
       }
       return w;
     }
@@ -733,7 +737,8 @@
     function openTrigger(id) {
       const t = engineTrigger(id); if (!t) return;
       trgDraft = JSON.parse(JSON.stringify(t));
-      trgTab = 'general'; trgDirty = false; trgCountryTab = null;
+      if (!Array.isArray(trgDraft.positionIds)) trgDraft.positionIds = [];
+      trgTab = 'general'; trgDirty = false; trgCountryTab = null; trgPosQ = ''; trgPosFilter = 'all';
       showSection('triggers', null, true);
       setTrgHash(id);
       renderTriggersSection();
@@ -744,9 +749,9 @@
         id: 'trg-' + Date.now().toString(36), name: 'New trigger', description: '',
         kind: 'scheduled', entryPoint: null, startsFrom: 'terms', searchBy: 'terms',
         activation: { mode: 'cron', days: ['mon', 'tue', 'wed', 'thu', 'fri'], time: '01:00' },
-        windowDays: 1, countries: [], services: {}, isActive: false, requestable: false, _isNew: true
+        windowDays: 1, countries: [], positionIds: [], services: {}, isActive: false, requestable: false, _isNew: true
       };
-      trgTab = 'general'; trgDirty = true; trgCountryTab = null;
+      trgTab = 'general'; trgDirty = true; trgCountryTab = null; trgPosQ = ''; trgPosFilter = 'all';
       renderTriggersSection();
       window.scrollTo(0, 0);
     }
@@ -771,8 +776,11 @@
     function triggerEditorHtml() {
       const t = trgDraft, sched = isSched(t);
       const errs = triggerErrors(t);
-      const tabs = [['general', 'General', ''], ['countries', 'Countries', t.countries.length], ['services', 'Services', '']];
-      const panel = { general: tabGeneral, countries: tabCountries, services: tabServices }[trgTab](t);
+      const tabs = [['general', 'General', ''], ['countries', 'Countries', t.countries.length]];
+      if (usesPositions(t)) tabs.push(['positions', 'Positions', (t.positionIds || []).length]);
+      tabs.push(['services', 'Services', '']);
+      if (!tabs.some(x => x[0] === trgTab)) trgTab = 'general';
+      const panel = { general: tabGeneral, countries: tabCountries, positions: tabPositions, services: tabServices }[trgTab](t);
       return '<button class="r4-back" onclick="closeTrigger()">← All triggers</button>' +
         '<div class="r4-edhead"><div>' +
           '<div class="r4-edtitle"><h3 class="st-sectiontitle">' + esc(t.name || 'Untitled trigger') + '</h3>' +
@@ -802,15 +810,16 @@
       if (!isSched(t)) {
         const e = entryOf(t);
         return '<p class="r4-small"><strong>' + esc(e ? e.label : '') + '</strong> button, in the ' + esc(e ? e.where : '') + '. It sends: ' + esc(e ? e.sends : '') + '</p>' +
-          '<p class="st-hint">It searches only the countries of this trigger and, by terms, the active cities and the terms of active positions. A new on-request trigger comes with the button that invokes it.</p>';
+          (usesPositions(t) ? '<p class="st-hint">The user chooses among the positions of this trigger (Positions tab) and the active cities of the company&rsquo;s country.</p>' : '') +
+          '<p class="st-hint">A new on-request trigger comes with the feature that invokes it.</p>';
       }
       const sel = '<div class="form-group" style="max-width: 320px;"><label class="form-label" for="tStarts">Starts from</label><select class="form-select" id="tStarts" onchange="setStartsFrom(this.value)">' +
         Object.keys(STARTS_FROM).map(k => '<option value="' + k + '"' + (t.startsFrom === k ? ' selected' : '') + '>' + STARTS_FROM[k] + '</option>').join('') + '</select></div>';
       if (t.startsFrom === 'clients') {
         return sel + '<p class="st-hint">Searches the new openings of the client companies of each country.</p>';
       }
-      const rows = t.countries.map(cc => '<li>' + esc(countryName(cc)) + ': ' + plural(activeTermsIn(cc).length, 'term') + ' of active positions · ' + plural(triggerCities(t, cc).length, 'active city', 'active cities') + '</li>').join('');
-      return sel + '<p class="st-hint">Searches the terms of the active positions of each country (<a href="#terms" onclick="showSection(\'terms\'); return false;">Positions &amp; terms</a>) in its active cities (<a href="#geography" onclick="showSection(\'geography\'); return false;">Geography</a>). What is activated there joins from the next activation.</p>' +
+      const rows = t.countries.map(cc => '<li>' + esc(countryName(cc)) + ': ' + plural(triggerTerms(t, cc).length, 'term') + ' of its positions · ' + plural(triggerCities(t, cc).length, 'active city', 'active cities') + '</li>').join('');
+      return sel + '<p class="st-hint">Searches the terms of its positions (<a href="#" onclick="setTab(\'positions\'); return false;">Positions tab</a>) in the active cities of each country (<a href="#geography" onclick="showSection(\'geography\'); return false;">Geography</a>). Changes apply from the next activation.</p>' +
         (rows ? '<ul class="r4-scope">' + rows + '</ul>' : '');
     }
     function tabGeneral(t) {
@@ -870,13 +879,13 @@
 
     // ---- Pestaña Countries ----
     function tabCountries(t) {
-      const byTerms = isSched(t) && t.startsFrom === 'terms';
+      const byTerms = usesPositions(t);
       return '<p class="st-hint" style="margin-bottom: var(--space-3);">Each country runs its own execution with its own services. A country added here starts with no services: configure them in the Services tab.</p>' +
         '<div class="r4-countrylist">' + ENGINE_COUNTRIES.map(c => {
           const on = t.countries.indexOf(c.code) >= 0;
           const vac = servicesForStage('vacancies').filter(s => serviceEnabledIn(s.id, c.code)).map(s => s.name);
           const meta = [c.language, c.group === 'hiring' ? 'Hiring country' : 'Sales country'];
-          if (byTerms) meta.push(plural(triggerCities(t, c.code).length, 'active city', 'active cities'), plural(activeTermsIn(c.code).length, 'term'));
+          if (byTerms) meta.push(plural(triggerCities(t, c.code).length, 'active city', 'active cities'), plural(triggerTerms(t, c.code).length, 'term') + ' of its positions');
           if (searchesOpenings(t)) meta.push(vac.length ? 'Vacancies: ' + vac.join(', ') : 'No vacancies service');
           const warns = on ? countryWarnings(t, c.code) : [];
           return '<label class="r4-country' + (on ? ' is-on' : '') + '">' +
@@ -900,6 +909,73 @@
       if (!configured) { remove(); return; }
       renderTriggersSection();
       openConfirmPopup({ title: 'Remove country', message: 'Its services in this trigger are removed too.', highlight: countryName(code) + ' · ' + t.name, confirmLabel: 'Remove', danger: true, onConfirm: remove });
+    }
+
+    // ---- Pestaña Positions: qué posiciones del catálogo busca este trigger ----
+    // El catálogo (Positions & terms) define cada posición: nombre, áreas y términos por país.
+    // Aquí el trigger elige cuáles busca; una posición nueva entra sin elegir en todos.
+    function tabPositions(t) {
+      const sched = isSched(t);
+      return '<p class="st-hint" style="margin-bottom: var(--space-3);">' + (sched
+          ? 'The positions this trigger searches, each with its terms in each country of the trigger; where a position has no terms, it is not searched. Changes apply from the next activation.'
+          : 'The positions a user can choose in Search Positions.') +
+        ' Names, areas and terms are edited in <a href="#terms" onclick="showSection(\'terms\'); return false;">Positions &amp; terms</a>; a new position starts unselected.</p>' +
+        '<div class="st-toolbar">' +
+          '<input type="search" class="op-states-search st-search" id="trgPosQ" placeholder="Search by title or term" value="' + esc(trgPosQ) + '" oninput="trgPosQ = this.value; renderTrgPosList()">' +
+          '<div class="kp-window" role="group" aria-label="Selection">' + [['all', 'All'], ['on', 'Selected'], ['off', 'Not selected']].map(x =>
+            '<button type="button" data-trgpos="' + x[0] + '" class="' + (trgPosFilter === x[0] ? 'is-on' : '') + '" onclick="setTrgPosFilter(\'' + x[0] + '\')">' + x[1] + '</button>').join('') + '</div>' +
+        '</div>' +
+        '<div id="trgPosList">' + trgPosListHtml(t) + '</div>';
+    }
+    function trgPosRows(t) {
+      const q = fold(trgPosQ.trim()), ids = t.positionIds || [];
+      return POSITIONS_CATALOG.filter(p => {
+        const on = ids.indexOf(p.id) >= 0;
+        if (trgPosFilter === 'on' && !on) return false;
+        if (trgPosFilter === 'off' && on) return false;
+        return !q || fold(p.name).indexOf(q) >= 0 || termsOfPos(p.id).some(x => t.countries.indexOf(x.country) >= 0 && fold(x.text).indexOf(q) >= 0);
+      }).sort((a, b) => a.name.localeCompare(b.name));
+    }
+    function trgPosListHtml(t) {
+      const ids = t.positionIds || [], q = fold(trgPosQ.trim());
+      const rows = trgPosRows(t);
+      const nTerms = t.countries.reduce((n, cc) => n + triggerTerms(t, cc).length, 0);
+      const allOn = rows.length && rows.every(p => ids.indexOf(p.id) >= 0);
+      const head = '<div class="r4-svcbar"><span class="st-count" style="margin: 0;">' + ids.length + ' of ' + plural(POSITIONS_CATALOG.length, 'position') + ' selected · ' + plural(nTerms, 'term') + ' in its countries' +
+          (rows.length !== POSITIONS_CATALOG.length ? ' · ' + rows.length + ' shown' : '') + '</span>' +
+        (rows.length ? '<button type="button" class="op-actionbtn" onclick="trgPosSelectShown(' + !allOn + ')">' + (allOn ? 'Clear shown' : 'Select shown') + '</button>' : '') + '</div>';
+      if (!rows.length) return head + '<p class="r4-small r4-muted">No positions match.</p>';
+      return head + '<div class="r4-tablewrap"><table class="r4-table"><thead><tr><th style="width: 44px;" aria-label="Selected"></th><th>Position</th><th>Areas</th><th>Terms in its countries</th></tr></thead><tbody>' +
+        rows.map(p => {
+          const on = ids.indexOf(p.id) >= 0;
+          const hit = q && fold(p.name).indexOf(q) < 0 ? termsOfPos(p.id).find(x => t.countries.indexOf(x.country) >= 0 && fold(x.text).indexOf(q) >= 0) : null;
+          // Solo los países del trigger donde la posición tiene términos; en los demás no se busca.
+          const per = t.countries.map(cc => ({ cc: cc, n: termsOfPos(p.id, cc).length })).filter(x => x.n);
+          const cell = !t.countries.length ? '<span class="r4-muted r4-small">Add a country</span>'
+            : per.length ? '<span class="r4-chips">' + per.map(x =>
+                '<span class="r4-chip is-plain" title="' + esc(termsOfPos(p.id, x.cc).map(y => y.text).join(', ')) + '">' + esc(x.cc) + ' · ' + x.n + '</span>').join('') + '</span>'
+            : (on ? '<span class="r4-chip is-warn">No terms in its countries</span>' : '<span class="r4-muted r4-small">No terms in its countries</span>');
+          return '<tr' + (on ? '' : ' class="is-off"') + '><td><input type="checkbox" aria-label="Search ' + esc(p.name) + '"' + (on ? ' checked' : '') + ' onchange="trgPosToggle(\'' + p.id + '\', this.checked)"></td>' +
+            '<td><span class="r4-cellname">' + esc(p.name) + '</span>' + (hit ? '<span class="r4-cellsub">Term: ' + esc(hit.text) + ' · ' + esc(hit.country) + '</span>' : '') + '</td>' +
+            '<td><span class="r4-chips">' + (POSITION_AREAS[p.id] || []).map(a => '<span class="r4-chip is-plain">' + esc(AREA_LABELS[a] || a) + '</span>').join('') + '</span></td>' +
+            '<td>' + cell + '</td></tr>';
+        }).join('') + '</tbody></table></div>';
+    }
+    // Repinta solo la lista para no perder el foco del buscador.
+    function renderTrgPosList() { const el = document.getElementById('trgPosList'); if (el) el.innerHTML = trgPosListHtml(trgDraft); }
+    function setTrgPosFilter(f) { trgPosFilter = f; renderTriggersSection(); }
+    function trgPosToggle(id, on) {
+      const ids = trgDraft.positionIds = trgDraft.positionIds || [];
+      const i = ids.indexOf(id);
+      if (on && i < 0) ids.push(id);
+      if (!on && i >= 0) ids.splice(i, 1);
+      trgDirty = true; renderTriggersSection();
+    }
+    function trgPosSelectShown(on) {
+      const shown = trgPosRows(trgDraft).map(p => p.id);
+      const ids = trgDraft.positionIds || [];
+      trgDraft.positionIds = on ? ids.concat(shown.filter(id => ids.indexOf(id) < 0)) : ids.filter(id => shown.indexOf(id) < 0);
+      trgDirty = true; renderTriggersSection();
     }
 
     // ---- Pestaña Services: por país y por etapa ----
@@ -1026,8 +1102,8 @@
        La lista muestra áreas y, por país, cuántos términos tiene cada posición. La
        edición trabaja sobre una copia (posDraft): nombre, áreas y términos por país en
        acordeón; un país nuevo de Geografía aparece ahí listo para recibir términos.
-       Un término nuevo entra inactivo en todos los triggers. Una posición pausada no se
-       busca en ningún país; un país sin términos es como si estuviera pausada en él.
+       El catálogo solo define la posición; cada trigger elige cuáles busca (pestaña
+       Positions) y una nueva entra sin elegir. En un país sin términos no se busca.
        ======================================================================== */
     const POS_PAGE = 15;
     let posPage = 1, posDraft = null, posOpen = {};
@@ -1053,27 +1129,23 @@
       posPage = Math.min(posPage, pages);
       const slice = rows.slice((posPage - 1) * POS_PAGE, posPage * POS_PAGE);
       document.getElementById('termList').innerHTML = rows.length
-        ? '<table class="r4-table"><thead><tr><th style="width: 56px;">Active</th><th>Position</th><th>Areas</th><th>Countries</th><th class="num">Terms</th><th></th></tr></thead><tbody>' +
+        ? '<table class="r4-table"><thead><tr><th>Position</th><th>Areas</th><th>Countries</th><th>Triggers</th><th class="num">Terms</th><th></th></tr></thead><tbody>' +
           slice.map(p => {
             const all = termsOfPos(p.id);
             const byCountry = ENGINE_COUNTRIES.map(c => ({ c: c, n: all.filter(t => t.country === c.code).length })).filter(x => x.n);
             const hit = q && fold(p.name).indexOf(q) < 0 ? termsOfPos(p.id, cc).find(t => fold(t.text).indexOf(q) >= 0) : null;
-            return '<tr class="is-click' + (p.isActive === false ? ' is-off' : '') + '" onclick="openPositionModal(\'' + p.id + '\')">' +
-              '<td onclick="event.stopPropagation()"><label class="toggle-switch" title="' + (p.isActive === false ? 'Paused' : 'Active') + '"><input type="checkbox" aria-label="' + esc(p.name) + ' active"' + (p.isActive === false ? '' : ' checked') + ' onchange="setPositionActive(\'' + p.id + '\', this.checked)"><span class="toggle-slider"></span></label></td>' +
+            const trs = ENGINE_TRIGGERS.filter(x => !x.deletedAt && (x.positionIds || []).indexOf(p.id) >= 0);
+            return '<tr class="is-click" onclick="openPositionModal(\'' + p.id + '\')">' +
               '<td><span class="r4-cellname">' + esc(p.name) + '</span>' + (hit ? '<span class="r4-cellsub">Term: ' + esc(hit.text) + ' · ' + esc(hit.country) + '</span>' : '') + '</td>' +
               '<td><span class="r4-chips">' + (POSITION_AREAS[p.id] || []).map(a => '<span class="r4-chip is-plain">' + esc(AREA_LABELS[a] || a) + '</span>').join('') + '</span></td>' +
               '<td><span class="r4-chips">' + (byCountry.length ? byCountry.map(x => '<span class="r4-chip' + (cc === x.c.code ? '' : ' is-plain') + '" title="' + esc(x.c.name + ' · ' + plural(x.n, 'term')) + '">' + esc(x.c.code) + ' · ' + x.n + '</span>').join('') : '<span class="r4-muted r4-small">No terms</span>') + '</span></td>' +
+              '<td>' + (trs.length ? '<span class="r4-chips">' + trs.map(x => '<span class="r4-chip is-plain" title="' + (x.isActive ? 'Active' : 'Inactive') + '">' + esc(x.name) + '</span>').join('') + '</span>' : '<span class="r4-muted r4-small">None</span>') + '</td>' +
               '<td class="num">' + termsOfPos(p.id, cc).length + '</td>' +
               '<td class="nowrap"><button class="op-actionbtn" onclick="event.stopPropagation(); openPositionModal(\'' + p.id + '\')">Edit</button></td></tr>';
           }).join('') + '</tbody></table>'
         : '<div class="op-empty"><h3>No position matches</h3><p>Try another position, term or country.</p></div>';
       renderPager('termPagination', rows.length, posPage, n => { posPage = n; renderTerms(); }, POS_PAGE);
       renderNavCounts();
-    }
-    function setPositionActive(id, on) {
-      const p = POSITIONS_CATALOG.find(x => x.id === id); if (!p) return;
-      p.isActive = on; savePositionsCatalog(); renderTerms();
-      showToast(p.name + (on ? ' active' : ' paused'), 'success');
     }
     function nextTermId() {
       const max = ENGINE_TERMS.reduce((m, t) => Math.max(m, Number(String(t.id).replace(/\D/g, '')) || 0), 0);
@@ -1093,7 +1165,7 @@
           checks('psArea', Object.keys(AREA_LABELS).map(k => ({ value: k, label: AREA_LABELS[k] })), v => areas.indexOf(v) >= 0) + '</div>' +
         '<div class="form-group" style="margin-top: 16px;"><span class="form-label">Terms by country</span>' +
           '<div class="r4-citylist-groups" id="psTerms">' + posTermsHtml() + '</div>' +
-          '<p class="st-hint">Triggers that search by terms use every term of the active positions of their countries, from their next activation.</p></div>' +
+          '<p class="st-hint">Each trigger chooses in its Positions tab whether it searches this position, with its terms in the trigger&rsquo;s countries. A new position starts unselected.</p></div>' +
         '<div class="r4-err" id="cfgErr" style="display:none"></div>';
       const buttons = [];
       if (p) buttons.push({ label: 'Delete', kind: 'danger', left: true, action: () => deletePosition(p.id) });
@@ -1176,12 +1248,14 @@
       const p = POSITIONS_CATALOG.find(x => x.id === id); if (!p) return;
       const n = termsOfPos(id).length;
       closeCfgModal();
-      openConfirmPopup({ title: 'Delete position', message: n ? 'Its ' + plural(n, 'term') + ' are deleted too.' : 'The position leaves the catalog.', highlight: p.name, confirmLabel: 'Delete', danger: true,
+      const trs = ENGINE_TRIGGERS.filter(x => !x.deletedAt && (x.positionIds || []).indexOf(id) >= 0).map(x => x.name);
+      openConfirmPopup({ title: 'Delete position', message: (n ? 'Its ' + plural(n, 'term') + ' are deleted too.' : 'The position leaves the catalog.') + (trs.length ? ' It stops being searched by ' + trs.join(', ') + '.' : ''), highlight: p.name, confirmLabel: 'Delete', danger: true,
         onConfirm: () => {
           const ids = termsOfPos(id).map(t => t.id);
           for (let i = ENGINE_TERMS.length - 1; i >= 0; i--) if (ids.indexOf(ENGINE_TERMS[i].id) >= 0) ENGINE_TERMS.splice(i, 1);
           POSITIONS_CATALOG.splice(POSITIONS_CATALOG.indexOf(p), 1); delete POSITION_AREAS[id];
-          savePositionsCatalog(); saveTerms(); renderTerms();
+          ENGINE_TRIGGERS.forEach(x => { if (x.positionIds) x.positionIds = x.positionIds.filter(y => y !== id); });
+          savePositionsCatalog(); saveTerms(); saveTriggers(); renderTerms();
           showToast(p.name + ' deleted', 'success');
         } });
     }

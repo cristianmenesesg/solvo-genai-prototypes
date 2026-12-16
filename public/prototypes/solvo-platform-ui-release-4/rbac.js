@@ -1726,7 +1726,7 @@ function openScrapePopup(options) {
   function activeTerms(positionId) {
     var cc = country();
     return ENGINE_TERMS.filter(function (t) {
-      return activeTermsIn(cc, positionId).indexOf(t) >= 0;
+      return triggerTerms(trigger, cc, positionId).indexOf(t) >= 0;
     });
   }
   function usedTerms() {
@@ -4284,7 +4284,7 @@ const ENGINE_SERVICES_SEED = [
 // Settings escribe aquí; borrar las claves r4* devuelve el prototipo al seed.
 // Versión del seed: al cambiarla, la configuración guardada en el navegador se
 // descarta y se vuelve al seed, para que nadie quede viendo una configuración vieja.
-const R4_SEED_VERSION = '8';
+const R4_SEED_VERSION = '9';
 (function resetStaleConfig() {
   try {
     if (localStorage.getItem('r4SeedVersion') !== R4_SEED_VERSION) {
@@ -4399,13 +4399,19 @@ const ENGINE_TRIGGERS_SEED = (function buildTriggers() {
       phone: opts.phone ? cascade(opts.phone) : []
     };
   }
+  // Posiciones de cada trigger: las elige el trigger en su pestaña Positions, para poder apuntar a
+  // mercados distintos. Una posición nueva del catálogo entra sin elegir en todos.
+  const allPositions = POSITIONS_CATALOG.map(function (p) { return p.id; });
+  const hiringPositions = allPositions.filter(function (id) {
+    return ENGINE_TERMS_SEED.some(function (x) { return x.positionId === id && HIRING_COUNTRIES.indexOf(x.country) >= 0; });
+  });
   const fullChain = { enrichment: ['svc-apollo-company', 'svc-brightdata'], dm: ['svc-apollo-people'], email: ['svc-apollo-email'], phone: ['svc-apollo-phone'] };
   return [
     {
       id: 'trg-new-clients', name: 'New clients', description: 'Companies that are not clients yet, detected by the positions Solvo fills.',
       kind: 'scheduled', entryPoint: null, startsFrom: 'terms', searchBy: 'terms',
       activation: { mode: 'cron', days: wk.slice(), time: '01:00' }, windowDays: 1,
-      countries: ['US', 'ES'],
+      countries: ['US', 'ES'], positionIds: allPositions.slice(),
       services: { US: svc(['svc-indeed'], fullChain), ES: svc(['svc-indeed'], fullChain) },
       isActive: true, requestable: false
     },
@@ -4421,7 +4427,7 @@ const ENGINE_TRIGGERS_SEED = (function buildTriggers() {
       id: 'trg-on-demand', name: 'On demand', description: 'The openings of one company, requested from Search Positions, optionally narrowed to some positions and cities.',
       kind: 'request', entryPoint: 'search_positions', startsFrom: null, searchBy: 'both',
       activation: { mode: 'request' }, windowDays: 1,
-      countries: ['US', 'ES', 'CO', 'MX', 'AR', 'PE', 'PH'],
+      countries: ['US', 'ES', 'CO', 'MX', 'AR', 'PE', 'PH'], positionIds: allPositions.slice(),
       services: { US: svc(['svc-indeed']), ES: svc(['svc-indeed']), CO: svc(['svc-indeed']), MX: svc(['svc-indeed']), AR: svc(['svc-indeed']), PE: svc(['svc-indeed']), PH: svc(['svc-indeed']) },
       isActive: true, requestable: true
     },
@@ -4437,7 +4443,7 @@ const ENGINE_TRIGGERS_SEED = (function buildTriggers() {
       id: 'trg-hiring-countries', name: 'Hiring countries', description: 'Openings in the countries where Solvo sources and hires talent, to know each market.',
       kind: 'scheduled', entryPoint: null, startsFrom: 'terms', searchBy: 'terms',
       activation: { mode: 'cron', days: wk.slice(), time: '01:00' }, windowDays: 1,
-      countries: HIRING_COUNTRIES.slice(),
+      countries: HIRING_COUNTRIES.slice(), positionIds: hiringPositions,
       services: { CO: svc(['svc-indeed']), MX: svc(['svc-indeed']), AR: svc(['svc-indeed']), PE: svc(['svc-indeed']), PH: svc(['svc-indeed']) },
       isActive: false, requestable: false
     }
@@ -4779,7 +4785,7 @@ function getInvocations(executionId) {
     ? countries.reduce(function (acc, cc) { return acc.concat(triggerCities(trig, cc)); }, []).slice(0, 6) : [];
   cities.forEach(function (city, i) {
     triggerStageIds(trig, city.country, 'vacancies').forEach(function (sid, j) {
-      const terms = activeTermsIn(city.country);
+      const terms = triggerTerms(trig, city.country);
       const term = terms[(seed + i) % Math.max(terms.length, 1)];
       inv(sid, (term ? '"' + term.text + '" · ' : '') + city.name + ' · last ' + (trig.windowDays || 1) + ' day', i === 2 && j === 0 && seed % 3 === 0 ? 'retried' : 'ok', 1 + ((seed + i + j) % 3), 2 + i * 3 + j);
     });
@@ -4927,13 +4933,18 @@ function serviceEnabledIn(serviceId, country) {
 function triggerCities(t, country) {
   return GEO_CITIES.filter(function (c) { return c.isActive && (country ? c.country === country : (t.countries || []).indexOf(c.country) >= 0); });
 }
-// Términos con que busca: los del país cuya posición está activa (Positions & terms).
+// Términos del país cuya posición no está pausada en el catálogo (Positions & terms).
 function activeTermsIn(country, positionId) {
   return ENGINE_TERMS.filter(function (x) {
     if (x.country !== country || (positionId && x.positionId !== positionId)) return false;
     const p = POSITIONS_CATALOG.find(function (y) { return y.id === x.positionId; });
     return !p || p.isActive !== false;
   });
+}
+// Términos con que busca un trigger: los de las posiciones que eligió, en ese país.
+function triggerTerms(t, country, positionId) {
+  const ids = (t && t.positionIds) || [];
+  return activeTermsIn(country, positionId).filter(function (x) { return ids.indexOf(x.positionId) >= 0; });
 }
 function triggerName(id) { const t = engineTrigger(id); return t ? t.name : (id || ''); }
 function engineService(id) { return ENGINE_SERVICES.find(function (s) { return s.id === id; }) || null; }
