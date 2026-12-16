@@ -539,23 +539,6 @@
     }
     const checkedValues = name => Array.from(document.querySelectorAll('input[name="' + name + '"]')).filter(i => i.checked).map(i => i.value);
 
-    // === Ejecuciones: la última de cada trigger en cada país ===
-    const REQUEST_TO_EXEC = { queued: 'queued', running: 'running', done: 'completed', no_results: 'completed', failed: 'failed', rejected: 'rejected' };
-    function execBadge(status) { return status === 'queued' ? '<span class="badge badge-neutral">Queued</span>' : stateBadge(EXECUTION_STATUS, status); }
-    function requestCountry(r) {
-      if (r.country) return r.country;
-      const c = MOCK_COMPANIES.find(x => x.id === r.companyId);
-      return (c && c.countryCode) || 'US';
-    }
-    // Cada país del trigger tiene su propia ejecución: se muestra la última de cada uno.
-    function lastExecutions(t) {
-      const all = ENGINE_EXECUTIONS.map(e => ({ triggerId: e.triggerId, country: e.country, startedAt: e.startedAt, status: e.status }))
-        .concat(MOCK_REQUESTS.map(r => ({ triggerId: r.triggerId, country: requestCountry(r), startedAt: r.at, status: REQUEST_TO_EXEC[r.status] })))
-        .filter(e => e.triggerId === t.id)
-        .sort((a, b) => parseStamp(b.startedAt) - parseStamp(a.startedAt));
-      return t.countries.map(cc => ({ country: cc, last: all.find(e => e.country === cc) || null }));
-    }
-
     /* ========================================================================
        TRIGGERS — lista y editor
        Dos tipos. Programado: lo crea el administrador y arranca de términos y
@@ -642,18 +625,16 @@
     function triggerListHtml() {
       const live = ENGINE_TRIGGERS.filter(t => !t.deletedAt);
       const deleted = ENGINE_TRIGGERS.filter(t => t.deletedAt);
-      const active = live.filter(t => t.isActive).length;
       return '<div class="st-sectionhead"><div><h3 class="st-sectiontitle">Triggers</h3>' +
         '<p class="st-sectionsub">Scheduled searches of the prospect engine, and the on-request ones invoked from the platform.</p></div>' +
         '<button class="op-btn-apply" onclick="newTrigger()" title="Creates a scheduled trigger. On-request triggers come with the button that invokes them.">New trigger</button></div>' +
-        '<p class="st-count">' + plural(live.length, 'trigger') + ' · ' + active + ' active</p>' +
         trgGroupHtml('Scheduled', 'Run on their days and time, in the local time of each country. Created by an administrator; a deleted one can be restored.', live.filter(isSched)) +
         trgGroupHtml('On request', 'Run when a user presses the button that invokes them. They come with that button: they are configured, not created or deleted.', live.filter(t => !isSched(t))) +
         (deleted.length ? deletedGroupHtml(deleted) : '');
     }
     // Borrados: solo programados. Salen de la lista y no corren; se restauran inactivos.
     function deletedGroupHtml(list) {
-      return '<section class="r4-trggroup"><div class="r4-trggrouphead"><h4 class="r4-trggrouptitle">Deleted <span class="r4-tabcount">' + list.length + '</span></h4>' +
+      return '<section class="r4-trggroup"><div class="r4-trggrouphead"><h4 class="r4-trggrouptitle">Deleted</h4>' +
         '<p class="st-hint">They do not run. Restoring one brings it back inactive, with its configuration and its executions.</p></div>' +
         '<div class="st-list">' + list.map(t =>
           '<article class="st-row is-off"><div class="st-rowhead">' +
@@ -683,17 +664,11 @@
       showToast(t.name + ' restored, inactive', 'success');
     }
     function trgGroupHtml(title, sub, list) {
-      return '<section class="r4-trggroup"><div class="r4-trggrouphead"><h4 class="r4-trggrouptitle">' + title + ' <span class="r4-tabcount">' + list.length + '</span></h4>' +
+      return '<section class="r4-trggroup"><div class="r4-trggrouphead"><h4 class="r4-trggrouptitle">' + title + '</h4>' +
         '<p class="st-hint">' + sub + '</p></div>' +
         (list.length ? '<div class="st-list">' + list.map(trgRow).join('') + '</div>' : '<p class="r4-small r4-muted">None.</p>') + '</section>';
     }
     function fact(label, html, wide) { return '<div class="r4-fact' + (wide ? ' is-wide' : '') + '"><dt>' + label + '</dt><dd>' + html + '</dd></div>'; }
-    function lastListHtml(t) {
-      const rows = lastExecutions(t);
-      if (!rows.length) return '<span class="r4-muted">No countries</span>';
-      return '<span class="r4-lastlist">' + rows.map(x => '<span class="r4-lastrow"><span class="r4-lastcc">' + esc(x.country) + '</span>' +
-        (x.last ? execBadge(x.last.status) + '<span class="r4-small r4-muted">' + ago(x.last.startedAt) + '</span>' : '<span class="r4-small r4-muted">None yet</span>') + '</span>').join('') + '</span>';
-    }
     function trgRow(t) {
       const sched = isSched(t);
       return '<article class="st-row' + (t.isActive ? '' : ' is-off') + '">' +
@@ -711,7 +686,6 @@
           fact(sched ? 'Starts from' : 'Invoked by', esc(startsLabel(t))) +
           fact('Countries', esc(countriesLabel(t.countries))) +
           fact('Publication window', esc(windowLabel(t))) +
-          fact('Last execution by country', lastListHtml(t), true) +
         '</dl>' +
       '</article>';
     }
