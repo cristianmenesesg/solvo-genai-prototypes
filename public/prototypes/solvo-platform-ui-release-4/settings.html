@@ -154,7 +154,7 @@
               <div class="st-sectionhead">
                 <div>
                   <h3 class="st-sectiontitle">Positions &amp; terms</h3>
-                  <p class="st-sectionsub">The position catalog: name, areas and search terms by country. Each trigger chooses which positions it searches.</p>
+                  <p class="st-sectionsub">The position catalog and its search terms by country.</p>
                 </div>
                 <button class="op-btn-apply" onclick="openPositionModal()">New position</button>
               </div>
@@ -457,9 +457,9 @@
       return d.map(dayShort).join(', ');
     }
     function activationLabel(t) {
-      if (t.kind === 'request') { const e = TRIGGER_ENTRY_POINTS[t.entryPoint]; return e ? 'From ' + e.label : 'On request'; }
       const a = t.activation || {};
-      return daysLabel(a.days) + ' · ' + (a.time || '—') + ' local';
+      if (a.mode === 'request') return 'On request';
+      return daysLabel(a.days) + ' · ' + (a.time || '—');
     }
     function countriesLabel(codes) {
       if (!codes || !codes.length) return 'None';
@@ -472,7 +472,6 @@
     }
     function ago(iso) {
       const m = Math.max(0, Math.round((Date.now() - parseStamp(iso).getTime()) / 60000));
-      if (m < 1) return 'just now';
       if (m < 60) return m + ' min ago';
       const h = Math.round(m / 60);
       if (h < 24) return h + ' h ago';
@@ -539,82 +538,35 @@
     }
     const checkedValues = name => Array.from(document.querySelectorAll('input[name="' + name + '"]')).filter(i => i.checked).map(i => i.value);
 
+    // === Ejecuciones: la última de cada trigger ===
+    const REQUEST_TO_EXEC = { queued: 'queued', running: 'running', done: 'completed', no_results: 'completed', failed: 'failed' };
+    function execBadge(status) { return status === 'queued' ? '<span class="badge badge-neutral">Queued</span>' : stateBadge(EXECUTION_STATUS, status); }
+    function lastExecution(tid) {
+      return ENGINE_EXECUTIONS
+        .concat(MOCK_REQUESTS.map(r => ({ triggerId: r.triggerId, startedAt: r.at, status: REQUEST_TO_EXEC[r.status] })))
+        .filter(e => e.triggerId === tid)
+        .sort((a, b) => parseStamp(b.startedAt) - parseStamp(a.startedAt))[0] || null;
+    }
+
     /* ========================================================================
        TRIGGERS — lista y editor
-       Dos tipos. Programado: lo crea el administrador y arranca de términos y
-       ubicación o de las empresas cliente de sus países. A pedido: es del sistema,
-       uno por cada botón del front que lo invoca; se configura, no se crea ni se borra.
-       Un programado se borra y se recupera (queda en Deleted y vuelve inactivo); uno a
-       pedido no se borra, se desactiva. Ningún trigger elige ciudades ni términos:
-       usa las ciudades activas de Geography y los términos de las posiciones activas.
-       El editor trabaja sobre una copia (trgDraft) con tres pestañas: General,
-       Countries y Services (por país y etapa).
-       Los cambios rigen desde la próxima activación.
+       El editor trabaja sobre una copia (trgDraft); "Save changes" la vuelca en
+       ENGINE_TRIGGERS. Cinco pestañas: General (activación, ventana y etapas),
+       Countries, Locations, Positions & terms, Services. El trigger llega hasta la
+       última etapa con servicios: cada servicio deja la entidad en el estado que
+       toma el siguiente, sin un "hasta dónde llega" aparte.
        ======================================================================== */
-    const CHEVRON = '<svg class="r4-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>';
-    const TRG_KIND = { scheduled: 'Scheduled', request: 'On request' };
-    const STARTS_FROM = { terms: 'Terms and location', clients: 'Client companies' };
-    const ICON_POWER = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v10"></path><path d="M18.4 6.6a9 9 0 1 1-12.77.04"></path></svg>';
-    const isSched = t => t.kind !== 'request';
-    const entryOf = t => TRIGGER_ENTRY_POINTS[t.entryPoint] || null;
-    const searchesOpenings = t => t.searchBy !== 'none';
+    const SEARCH_BY = { terms: 'Terms and location', company: 'Company', both: 'Company, or terms and location', none: 'Does not search openings' };
     let trgDraft = null, trgTab = 'general', trgDirty = false, trgCountryTab = null;
-    let trgPosQ = '', trgPosFilter = 'all';
-    // Busca por términos (programado desde términos, o A pedido): elige sus posiciones.
-    const usesPositions = t => t.searchBy === 'terms' || t.searchBy === 'both';
 
-    function startsLabel(t) {
-      if (isSched(t)) return STARTS_FROM[t.startsFrom] || '—';
-      const e = entryOf(t);
-      return e ? e.label + ' button' : '—';
-    }
-    // Etapas que se configuran, según el trigger: sin búsqueda de vacantes, la primera es empresas.
-    const stagesOf = t => searchesOpenings(t) ? TRIGGER_SERVICE_STAGES : TRIGGER_SERVICE_STAGES.slice(1);
-    function prevStage(t, st) { const o = stagesOf(t), i = o.indexOf(st); return i > 0 ? o[i - 1] : null; }
-    function ensureSvc(t, cc) {
-      t.services = t.services || {};
-      const s = t.services[cc] || (t.services[cc] = {});
-      TRIGGER_SERVICE_STAGES.forEach(k => { if (!Array.isArray(s[k])) s[k] = []; });
-      return s;
-    }
-    // Una etapa corre cuando el trigger tiene servicios para ella; cada análisis de IA sigue a su etapa.
+    // Una etapa se usa cuando el trigger tiene servicios para ella; cada análisis sigue a su etapa.
     function stageRuns(t, key) {
-      const base = { vacancy_analysis: 'vacancies', company_analysis: 'enrichment', dm_analysis: 'decision_makers' }[key] || key;
-      if (base === 'vacancies' && !searchesOpenings(t)) return false;
-      return triggerUsesStage(t, base);
+      if (key === 'vacancies' || key === 'vacancy_analysis') return t.searchBy !== 'none' && Object.keys(t.vacancyServices || {}).some(c => (t.vacancyServices[c] || []).length > 0);
+      if (key === 'enrichment' || key === 'company_analysis') return t.enrichment.length > 0;
+      if (key === 'decision_makers' || key === 'dm_analysis' || key === 'contact') return t.decisionMakers.length > 0;
+      return false;
     }
     const TRIGGER_STAGES = ENGINE_STAGES.filter(s => s.key !== 'outreach');
-
-    // Lo que impide activar el trigger (bloquea guardar si está activo).
-    function triggerErrors(t) {
-      const errs = [];
-      if (!t.countries.length) errs.push('Add at least one country');
-      if (usesPositions(t) && !(t.positionIds || []).length) errs.push('Choose at least one position');
-      t.countries.forEach(cc => {
-        const n = countryName(cc);
-        const first = stagesOf(t)[0];
-        if (!triggerStage(t, cc, first).length) errs.push(n + ': choose at least one ' + stageLabel(first).toLowerCase() + ' service');
-        stagesOf(t).forEach(st => {
-          const prev = prevStage(t, st);
-          if (prev && triggerStage(t, cc, st).length && !triggerStage(t, cc, prev).length) errs.push(n + ': ' + stageLabel(st) + ' needs ' + stageLabel(prev));
-          triggerStageIds(t, cc, st).forEach(id => { if (!serviceEnabledIn(id, cc)) errs.push(n + ': ' + serviceName(id) + ' is not enabled in this country'); });
-        });
-      });
-      return errs;
-    }
-    // Avisos que no impiden activar: el trigger corre, pero algo queda esperando o vacío.
-    function countryWarnings(t, cc) {
-      const w = [];
-      if (searchesOpenings(t) && !servicesForStage('vacancies').some(s => serviceEnabledIn(s.id, cc))) w.push('No vacancies service is enabled in this country');
-      if (searchesOpenings(t) && !promptsOf(cc, 'svc-vacancy-analysis').length) w.push('No vacancy analysis prompt: openings wait until there is one');
-      if (triggerStage(t, cc, 'enrichment').length && !promptsOf(cc, 'svc-company-analysis').length) w.push('No company analysis prompt');
-      if (triggerStage(t, cc, 'decision_makers').length && !promptsOf(cc, 'svc-dm-analysis').length) w.push('No decision-maker analysis prompt');
-      if (usesPositions(t)) {
-        if (!triggerCities(t, cc).length) w.push('No active cities in Geography');
-        if ((t.positionIds || []).length && !triggerTerms(t, cc).length) w.push('Its positions have no terms in this country');
-      }
-      return w;
-    }
 
     function renderTriggersSection() {
       const m = document.getElementById('trgMount');
@@ -623,96 +575,47 @@
     }
 
     function triggerListHtml() {
-      const live = ENGINE_TRIGGERS.filter(t => !t.deletedAt);
-      const deleted = ENGINE_TRIGGERS.filter(t => t.deletedAt);
+      const active = ENGINE_TRIGGERS.filter(t => t.isActive).length;
+      const cron = ENGINE_TRIGGERS.filter(t => t.activation.mode === 'cron').length;
       return '<div class="st-sectionhead"><div><h3 class="st-sectiontitle">Triggers</h3>' +
-        '<p class="st-sectionsub">Scheduled searches of the prospect engine, and the on-request ones invoked from the platform.</p></div>' +
-        '<button class="op-btn-apply" onclick="newTrigger()" title="Creates a scheduled trigger. On-request triggers come with the button that invokes them.">New trigger</button></div>' +
-        trgGroupHtml('Scheduled', 'Run on their days and time, in the local time of each country. Created by an administrator; a deleted one can be restored.', live.filter(isSched)) +
-        trgGroupHtml('On request', 'Run when a user presses the button that invokes them. They come with that button: they are configured, not created or deleted.', live.filter(t => !isSched(t))) +
-        (deleted.length ? deletedGroupHtml(deleted) : '');
+        '<p class="st-sectionsub">Scheduled and on-request searches of the prospect engine.</p></div>' +
+        '<button class="op-btn-apply" onclick="newTrigger()">New trigger</button></div>' +
+        '<p class="st-count">' + plural(ENGINE_TRIGGERS.length, 'trigger') + ' · ' + active + ' active · ' + cron + ' scheduled, ' + (ENGINE_TRIGGERS.length - cron) + ' on request</p>' +
+        '<div class="st-list">' + ENGINE_TRIGGERS.map(trgRow).join('') + '</div>';
     }
-    // Borrados: solo programados. Salen de la lista y no corren; se restauran inactivos.
-    function deletedGroupHtml(list) {
-      return '<section class="r4-trggroup"><div class="r4-trggrouphead"><h4 class="r4-trggrouptitle">Deleted</h4>' +
-        '<p class="st-hint">They do not run. Restoring one brings it back inactive, with its configuration and its executions.</p></div>' +
-        '<div class="st-list">' + list.map(t =>
-          '<article class="st-row is-off"><div class="st-rowhead">' +
-            '<span class="st-rowname">' + esc(t.name) + '</span><span class="badge badge-neutral">Deleted</span>' +
-            '<span class="st-rowmeta">' + esc(ago(t.deletedAt)) + (t.deletedBy ? ' by ' + esc(memberName(t.deletedBy) || t.deletedBy) : '') + ' · ' + esc(countriesLabel(t.countries)) + '</span>' +
-            '<div class="st-rowactions"><button class="op-actionbtn" onclick="restoreTrigger(\'' + t.id + '\')">Restore</button></div>' +
-          '</div></article>').join('') + '</div></section>';
-    }
-    function deleteTrigger(id) {
-      const t = engineTrigger(id); if (!t || !isSched(t)) return;
-      openConfirmPopup({ title: 'Delete trigger', message: 'It stops running and leaves the list. An execution in progress finishes. You can restore it from Deleted.', highlight: t.name, confirmLabel: 'Delete', danger: true,
-        onConfirm: () => {
-          const u = getCurrentUser();
-          t.deletedAt = new Date().toISOString(); t.deletedBy = u ? u.id : null; t.isActive = false;
-          saveTriggers();
-          if (trgDraft && trgDraft.id === id) { trgDraft = null; trgDirty = false; setTrgHash(null); }
-          renderTriggersSection();
-          showToast(t.name + ' deleted. You can restore it from Deleted', 'success');
-        } });
-    }
-    function restoreTrigger(id) {
-      const t = engineTrigger(id); if (!t) return;
-      // Si otro trigger tomó su nombre mientras estaba borrado, vuelve con «(restored)».
-      if (ENGINE_TRIGGERS.some(x => x.id !== id && !x.deletedAt && fold(x.name) === fold(t.name))) t.name = t.name + ' (restored)';
-      t.deletedAt = null; t.deletedBy = null; t.isActive = false;
-      saveTriggers(); renderTriggersSection();
-      showToast(t.name + ' restored, inactive', 'success');
-    }
-    function trgGroupHtml(title, sub, list) {
-      return '<section class="r4-trggroup"><div class="r4-trggrouphead"><h4 class="r4-trggrouptitle">' + title + '</h4>' +
-        '<p class="st-hint">' + sub + '</p></div>' +
-        (list.length ? '<div class="st-list">' + list.map(trgRow).join('') + '</div>' : '<p class="r4-small r4-muted">None.</p>') + '</section>';
-    }
-    function fact(label, html, wide) { return '<div class="r4-fact' + (wide ? ' is-wide' : '') + '"><dt>' + label + '</dt><dd>' + html + '</dd></div>'; }
+    function fact(label, html) { return '<div class="r4-fact"><dt>' + label + '</dt><dd>' + html + '</dd></div>'; }
     function trgRow(t) {
-      const sched = isSched(t);
+      const isCron = t.activation.mode === 'cron';
+      const last = lastExecution(t.id);
       return '<article class="st-row' + (t.isActive ? '' : ' is-off') + '">' +
         '<div class="st-rowhead">' +
           '<label class="toggle-switch" title="' + (t.isActive ? 'Active' : 'Inactive') + '"><input type="checkbox" aria-label="Active" ' + (t.isActive ? 'checked' : '') + ' onchange="toggleTrigger(\'' + t.id + '\', this.checked)"><span class="toggle-slider"></span></label>' +
           '<span class="st-rowname">' + esc(t.name) + '</span>' +
-          '<span class="badge badge-' + (sched ? 'info' : 'neutral') + '">' + TRG_KIND[sched ? 'scheduled' : 'request'] + '</span>' +
-          (sched ? '' : '<span class="badge badge-neutral" title="Comes with the button that invokes it; it cannot be created or deleted">System</span>') +
-          '<div class="st-rowactions">' + (sched ? '<button class="op-actionbtn" onclick="deleteTrigger(\'' + t.id + '\')">Delete</button>' : '') +
-            '<button class="op-actionbtn" onclick="openTrigger(\'' + t.id + '\')">Configure</button></div>' +
+          '<span class="badge badge-' + (isCron ? 'info' : 'neutral') + '">' + (isCron ? 'Scheduled' : 'On request') + '</span>' +
+          '<div class="st-rowactions">' +
+            '<button class="op-actionbtn" onclick="openTrigger(\'' + t.id + '\')">Configure</button>' +
+          '</div>' +
         '</div>' +
         '<p class="r4-rowdesc">' + esc(t.description || '') + '</p>' +
         '<dl class="r4-facts">' +
           fact('Activation', esc(activationLabel(t))) +
-          fact(sched ? 'Starts from' : 'Invoked by', esc(startsLabel(t))) +
           fact('Countries', esc(countriesLabel(t.countries))) +
           fact('Publication window', esc(windowLabel(t))) +
+          fact('Last execution', last ? execBadge(last.status) + ' <span class="r4-small">' + ago(last.startedAt) + '</span>' : '<span class="r4-muted">None yet</span>') +
         '</dl>' +
       '</article>';
     }
-    function deactivateMessage(t) {
-      const e = entryOf(t);
-      return isSched(t)
-        ? 'It stops activating. An execution in progress finishes with its configuration.'
-        : 'The ' + (e ? e.label : '') + ' button is disabled while the trigger is inactive. A request in progress finishes.';
-    }
     function toggleTrigger(id, on) {
       const t = engineTrigger(id); if (!t) return;
-      renderTriggersSection();
-      const apply = () => { t.isActive = on; saveTriggers(); renderTriggersSection(); showToast(t.name + (on ? ' activated' : ' deactivated'), 'success'); };
-      if (on) {
-        const errs = triggerErrors(t);
-        if (errs.length) { showToast('It cannot be activated. ' + errs[0] + '.', 'error'); return; }
-        apply(); return;
-      }
-      openConfirmPopup({ title: 'Deactivate trigger', message: deactivateMessage(t), highlight: t.name, icon: ICON_POWER, confirmLabel: 'Deactivate', danger: true, onConfirm: apply });
+      t.isActive = on; saveTriggers(); renderTriggersSection();
+      showToast(t.name + (on ? ' activated' : ' deactivated'), 'success');
     }
 
     function setTrgHash(id) { history.replaceState(null, '', id ? '#triggers/' + id : '#triggers'); }
     function openTrigger(id) {
       const t = engineTrigger(id); if (!t) return;
       trgDraft = JSON.parse(JSON.stringify(t));
-      if (!Array.isArray(trgDraft.positionIds)) trgDraft.positionIds = [];
-      trgTab = 'general'; trgDirty = false; trgCountryTab = null; trgPosQ = ''; trgPosFilter = 'all';
+      trgTab = 'general'; trgDirty = false; trgCountryTab = null; delete CITYLISTS.trgCityList;
       showSection('triggers', null, true);
       setTrgHash(id);
       renderTriggersSection();
@@ -721,11 +624,11 @@
     function newTrigger() {
       trgDraft = {
         id: 'trg-' + Date.now().toString(36), name: 'New trigger', description: '',
-        kind: 'scheduled', entryPoint: null, startsFrom: 'terms', searchBy: 'terms',
-        activation: { mode: 'cron', days: ['mon', 'tue', 'wed', 'thu', 'fri'], time: '01:00' },
-        windowDays: 1, countries: [], positionIds: [], services: {}, isActive: false, requestable: false, _isNew: true
+        activation: { mode: 'cron', days: ['mon', 'tue', 'wed', 'thu', 'fri'], time: '07:00' },
+        windowDays: 1, searchBy: 'terms', countries: [], locations: [], activeTerms: [], vacancyServices: {},
+        enrichment: [], decisionMakers: [], isActive: false, requestable: false, _isNew: true
       };
-      trgTab = 'general'; trgDirty = true; trgCountryTab = null; trgPosQ = ''; trgPosFilter = 'all';
+      trgTab = 'general'; trgDirty = true; trgCountryTab = null; delete CITYLISTS.trgCityList;
       renderTriggersSection();
       window.scrollTo(0, 0);
     }
@@ -746,94 +649,82 @@
     function trgChanged() { trgDirty = true; renderTriggersSection(); }
     function setTrg(field, value) { trgDraft[field] = value; trgDirty = true; renderTriggersSection(); }
     function setTab(tab) { trgTab = tab; renderTriggersSection(); }
+    const activeTermsOf = (t, code) => ENGINE_TERMS.filter(x => x.country === code && t.activeTerms.indexOf(x.id) >= 0);
+    const activeCityIds = code => GEO_CITIES.filter(c => c.country === code && c.isActive).map(c => c.id);
 
     function triggerEditorHtml() {
-      const t = trgDraft, sched = isSched(t);
-      const errs = triggerErrors(t);
-      const tabs = [['general', 'General', ''], ['countries', 'Countries', t.countries.length]];
-      if (usesPositions(t)) tabs.push(['positions', 'Positions', (t.positionIds || []).length]);
-      tabs.push(['services', 'Services', '']);
-      if (!tabs.some(x => x[0] === trgTab)) trgTab = 'general';
-      const panel = { general: tabGeneral, countries: tabCountries, positions: tabPositions, services: tabServices }[trgTab](t);
+      const t = trgDraft;
+      const isCron = t.activation.mode === 'cron';
+      const byTerms = t.searchBy === 'terms' || t.searchBy === 'both';
+      const nLoc = t.locations.filter(l => { const c = GEO_CITIES.find(x => x.id === l.cityId); return c && c.isActive && t.countries.indexOf(c.country) >= 0; }).length;
+      const tabs = [
+        ['general', 'General', ''],
+        ['countries', 'Countries', t.countries.length],
+        ['locations', 'Locations', byTerms ? nLoc : ''],
+        ['terms', 'Positions & terms', byTerms ? t.activeTerms.filter(id => ENGINE_TERMS.some(x => x.id === id && t.countries.indexOf(x.country) >= 0)).length : ''],
+        ['services', 'Services', '']
+      ];
+      const panel = { general: tabGeneral, countries: tabCountries, locations: tabLocations, terms: tabTerms, services: tabServices }[trgTab](t);
       return '<button class="r4-back" onclick="closeTrigger()">← All triggers</button>' +
         '<div class="r4-edhead"><div>' +
           '<div class="r4-edtitle"><h3 class="st-sectiontitle">' + esc(t.name || 'Untitled trigger') + '</h3>' +
             (t.isActive ? '<span class="badge badge-success">Active</span>' : '<span class="badge badge-neutral">Inactive</span>') +
-            '<span class="badge badge-' + (sched ? 'info' : 'neutral') + '">' + esc(activationLabel(t)) + '</span>' +
-            (sched ? '' : '<span class="badge badge-neutral">System</span>') +
+            '<span class="badge badge-' + (isCron ? 'info' : 'neutral') + '">' + esc(activationLabel(t)) + '</span>' +
             (t._isNew ? '<span class="badge badge-warning">Not saved yet</span>' : '') + '</div>' +
           (t.description ? '<p class="st-sectionsub">' + esc(t.description) + '</p>' : '') +
         '</div>' +
         '<div class="r4-edactions">' +
           '<span class="r4-dirty">' + (trgDirty ? 'Unsaved changes' : '') + '</span>' +
-          (sched && !t._isNew ? '<button class="op-actionbtn" onclick="deleteTrigger(\'' + t.id + '\')">Delete</button>' : '') +
           '<button class="op-actionbtn" onclick="discardTrigger()"' + (trgDirty && !t._isNew ? '' : ' disabled') + '>Discard</button>' +
           '<button class="op-btn-apply" onclick="saveTrigger()">Save changes</button>' +
         '</div></div>' +
-        (errs.length
-          ? '<div class="r4-note is-warn" style="margin-bottom: var(--space-3);"><strong>' + (t.isActive ? 'To save it active:' : 'To activate it:') + '</strong> ' + esc(errs.join('. ')) + '.</div>'
-          : '') +
         '<div class="r4-tabs" role="tablist">' + tabs.map(x =>
           '<button type="button" role="tab" aria-selected="' + (trgTab === x[0]) + '" class="' + (trgTab === x[0] ? 'is-on' : '') + '" onclick="setTab(\'' + x[0] + '\')">' + x[1] +
           (x[2] !== '' ? '<span class="r4-tabcount">' + x[2] + '</span>' : '') + '</button>').join('') + '</div>' +
         '<div id="trgPanel">' + panel + '</div>';
     }
 
-    // ---- Pestaña General ----
-    function scopeHtml(t) {
-      if (!isSched(t)) {
-        const e = entryOf(t);
-        return '<p class="r4-small"><strong>' + esc(e ? e.label : '') + '</strong> button, in the ' + esc(e ? e.where : '') + '. It sends: ' + esc(e ? e.sends : '') + '</p>' +
-          (usesPositions(t) ? '<p class="st-hint">The user chooses among the positions of this trigger (Positions tab) and the active cities of the company&rsquo;s country.</p>' : '') +
-          '<p class="st-hint">A new on-request trigger comes with the feature that invokes it.</p>';
-      }
-      const sel = '<div class="form-group" style="max-width: 320px;"><label class="form-label" for="tStarts">Starts from</label><select class="form-select" id="tStarts" onchange="setStartsFrom(this.value)">' +
-        Object.keys(STARTS_FROM).map(k => '<option value="' + k + '"' + (t.startsFrom === k ? ' selected' : '') + '>' + STARTS_FROM[k] + '</option>').join('') + '</select></div>';
-      if (t.startsFrom === 'clients') {
-        return sel + '<p class="st-hint">Searches the new openings of the client companies of each country.</p>';
-      }
-      const rows = t.countries.map(cc => '<li>' + esc(countryName(cc)) + ': ' + plural(triggerTerms(t, cc).length, 'term') + ' of its positions · ' + plural(triggerCities(t, cc).length, 'active city', 'active cities') + '</li>').join('');
-      return sel + '<p class="st-hint">Searches the terms of its positions (<a href="#" onclick="setTab(\'positions\'); return false;">Positions tab</a>) in the active cities of each country (<a href="#geography" onclick="showSection(\'geography\'); return false;">Geography</a>). Changes apply from the next activation.</p>' +
-        (rows ? '<ul class="r4-scope">' + rows + '</ul>' : '');
-    }
+    // ---- Pestaña General: activación, ventana de publicación y etapas ----
     function tabGeneral(t) {
-      const a = t.activation, sched = isSched(t), e = entryOf(t);
-      const windowHtml = !searchesOpenings(t)
+      const a = t.activation, cron = a.mode === 'cron';
+      const windowHtml = t.searchBy === 'none'
         ? '<p class="r4-small r4-muted">This trigger does not search openings.</p>'
         : '<div class="r4-fieldrow"><div class="form-group"><label class="form-label" for="tWindow">Days back</label><input type="number" min="1" class="form-input r4-num" id="tWindow" value="' + (t.windowDays || 1) + '" onchange="setWindow(this.value)"></div></div>' +
-          '<p class="st-hint">' + (sched ? 'Openings published in the last ' + plural(t.windowDays || 1, 'day') + '.' : 'Preselected when a user requests it; the user can change it.') + '</p>';
+          '<p class="st-hint">Openings published in the last ' + plural(t.windowDays || 1, 'day') + '.</p>';
       return '<div class="r4-block st-panel">' +
           '<div class="r4-blocktitle">Trigger</div>' +
           '<div class="r4-grid2">' +
             '<div class="form-group"><label class="form-label" for="tName">Name</label><input class="form-input" id="tName" maxlength="60" value="' + esc(t.name) + '" onchange="setTrg(\'name\', this.value.trim())"></div>' +
-            '<div class="form-group"><span class="form-label">Type</span><p class="r4-small" style="margin: 8px 0 0;">' + (sched ? 'Scheduled · created by an administrator' : 'On request · system trigger, it cannot be deleted') + '</p></div>' +
+            '<div class="form-group"><label class="form-label" for="tSearchBy">Searches openings by</label><select class="form-select" id="tSearchBy" onchange="setSearchBy(this.value)">' +
+              Object.keys(SEARCH_BY).map(k => '<option value="' + k + '"' + (t.searchBy === k ? ' selected' : '') + '>' + SEARCH_BY[k] + '</option>').join('') + '</select></div>' +
           '</div>' +
           '<div class="form-group" style="margin-top: 12px;"><label class="form-label" for="tDesc">Description</label><textarea class="form-textarea" id="tDesc" rows="2" style="min-height: 56px;" onchange="setTrg(\'description\', this.value.trim())">' + esc(t.description || '') + '</textarea></div>' +
           '<div class="r4-inline" style="margin-top: 12px;"><label class="toggle-switch"><input type="checkbox" aria-label="Active" ' + (t.isActive ? 'checked' : '') + ' onchange="setTrg(\'isActive\', this.checked)"><span class="toggle-slider"></span></label><span>Active</span></div>' +
-          (!t.isActive && !t._isNew ? '<p class="st-hint">' + esc(deactivateMessage(t)) + '</p>' : '') +
         '</div>' +
-        '<div class="r4-block st-panel"><div class="r4-blocktitle">' + (sched ? 'What it searches' : 'Invoked by') + '</div>' + scopeHtml(t) + '</div>' +
         '<div class="r4-block st-panel">' +
           '<div class="r4-blocktitle">Activation</div>' +
-          (sched
-            ? '<div class="r4-fieldrow">' +
+          '<div class="kp-window" role="group" aria-label="Activation"><button type="button" class="' + (cron ? 'is-on' : '') + '" onclick="setMode(\'cron\')">Schedule</button><button type="button" class="' + (cron ? '' : 'is-on') + '" onclick="setMode(\'request\')">On request</button></div>' +
+          (cron
+            ? '<div class="r4-fieldrow" style="margin-top: 12px;">' +
                 '<div class="form-group"><span class="form-label">Days</span><div class="r4-days">' + WEEKDAYS.map(w =>
                   '<button type="button" class="r4-day' + (a.days.indexOf(w.key) >= 0 ? ' is-on' : '') + '" aria-pressed="' + (a.days.indexOf(w.key) >= 0) + '" onclick="toggleDay(\'' + w.key + '\')">' + w.short + '</button>').join('') + '</div></div>' +
-                '<div class="form-group"><label class="form-label" for="tTime">Time</label><input type="time" class="form-input" style="width: 120px;" id="tTime" value="' + esc(a.time || '01:00') + '" onchange="setActivation(\'time\', this.value)"></div>' +
+                '<div class="form-group"><label class="form-label" for="tTime">Time</label><input type="time" class="form-input" style="width: 120px;" id="tTime" value="' + esc(a.time || '07:00') + '" onchange="setActivation(\'time\', this.value)"></div>' +
               '</div>' +
-              '<p class="st-hint" style="margin-top: 12px;">Local time of each country; each country runs its own execution. Changes apply from the next activation: an execution in progress keeps its configuration.</p>'
-            : '<p class="r4-small">Runs each time a user presses <strong>' + esc(e ? e.label : '') + '</strong>. Changes apply to the next request.</p>') +
+              '<p class="st-hint" style="margin-top: 12px;">Local time of each country.</p>'
+            : '<p class="st-hint" style="margin-top: 12px;">Runs when a user requests it from the platform.</p>') +
         '</div>' +
         '<div class="r4-block st-panel"><div class="r4-blocktitle">Publication window</div>' + windowHtml + '</div>' +
         '<div class="r4-block st-panel"><div class="r4-blocktitle">Stages</div>' +
           '<div class="r4-stages">' + TRIGGER_STAGES.map((s, i) =>
             '<span class="r4-stagepill' + (stageRuns(t, s.key) ? '' : ' is-off') + '">' + (i + 1) + ' · ' + esc(s.label) + '</span>').join('') + '</div>' +
-          '<p class="st-hint">A stage runs when it has services in some country (Services tab). Each AI analysis follows its stage.</p>' +
+          '<p class="st-hint">Stages with services in the Services tab.</p>' +
         '</div>';
     }
-    function setStartsFrom(v) {
-      trgDraft.startsFrom = v;
-      trgDraft.searchBy = v === 'clients' ? 'company' : 'terms';
+    function setMode(mode) {
+      const t = trgDraft;
+      if (t.activation.mode === mode) return;
+      t.activation = mode === 'cron' ? { mode: 'cron', days: ['mon', 'tue', 'wed', 'thu', 'fri'], time: '07:00' } : { mode: 'request' };
+      t.requestable = mode === 'request';
       trgChanged();
     }
     function toggleDay(k) {
@@ -850,23 +741,23 @@
       trgDraft.windowDays = n;
       trgChanged();
     }
+    function setSearchBy(v) {
+      const t = trgDraft;
+      t.searchBy = v;
+      if (v === 'none') { t.windowDays = null; t.vacancyServices = {}; }
+      else if (t.windowDays == null) t.windowDays = 1;
+      trgChanged();
+    }
 
     // ---- Pestaña Countries ----
     function tabCountries(t) {
-      const byTerms = usesPositions(t);
-      return '<p class="st-hint" style="margin-bottom: var(--space-3);">Each country runs its own execution with its own services. A country added here starts with no services: configure them in the Services tab.</p>' +
-        '<div class="r4-countrylist">' + ENGINE_COUNTRIES.map(c => {
+      return '<div class="r4-countrylist">' + ENGINE_COUNTRIES.map(c => {
           const on = t.countries.indexOf(c.code) >= 0;
-          const vac = servicesForStage('vacancies').filter(s => serviceEnabledIn(s.id, c.code)).map(s => s.name);
-          const meta = [c.language, c.group === 'hiring' ? 'Hiring country' : 'Sales country'];
-          if (byTerms) meta.push(plural(triggerCities(t, c.code).length, 'active city', 'active cities'), plural(triggerTerms(t, c.code).length, 'term') + ' of its positions');
-          if (searchesOpenings(t)) meta.push(vac.length ? 'Vacancies: ' + vac.join(', ') : 'No vacancies service');
-          const warns = on ? countryWarnings(t, c.code) : [];
+          const nCities = activeCityIds(c.code).length;
           return '<label class="r4-country' + (on ? ' is-on' : '') + '">' +
             '<input type="checkbox"' + (on ? ' checked' : '') + ' onchange="toggleTrgCountry(\'' + c.code + '\', this.checked)">' +
             '<span><span class="r4-country-name">' + esc(c.name) + '</span>' +
-            '<span class="r4-country-meta">' + esc(meta.join(' · ')) + '</span>' +
-            (warns.length ? '<span class="r4-country-warn">' + esc(warns.join('. ')) + '.</span>' : '') +
+            '<span class="r4-country-meta">' + esc(c.language) + ' · ' + plural(nCities, 'active city', 'active cities') + ' · ' + (c.group === 'hiring' ? 'Hiring country' : 'Sales country') + '</span>' +
             '</span></label>';
         }).join('') + '</div>';
     }
@@ -874,201 +765,236 @@
       const t = trgDraft;
       if (on) {
         if (t.countries.indexOf(code) < 0) t.countries.push(code);
-        ensureSvc(t, code);
-        trgChanged();
-        return;
+        if (t.searchBy === 'terms' || t.searchBy === 'both') {
+          activeCityIds(code).forEach(id => { if (!t.locations.some(l => l.cityId === id)) t.locations.push({ cityId: id }); });
+        }
+      } else {
+        t.countries = t.countries.filter(c => c !== code);
+        t.locations = t.locations.filter(l => { const c = GEO_CITIES.find(x => x.id === l.cityId); return c && c.country !== code; });
+        delete t.vacancyServices[code];
+        t.activeTerms = t.activeTerms.filter(id => { const x = ENGINE_TERMS.find(y => y.id === id); return x && x.country !== code; });
       }
-      const remove = () => { t.countries = t.countries.filter(c => c !== code); if (t.services) delete t.services[code]; if (trgCountryTab === code) trgCountryTab = null; trgChanged(); };
-      const configured = TRIGGER_SERVICE_STAGES.some(st => triggerStage(t, code, st).length);
-      if (!configured) { remove(); return; }
-      renderTriggersSection();
-      openConfirmPopup({ title: 'Remove country', message: 'Its services in this trigger are removed too.', highlight: countryName(code) + ' · ' + t.name, confirmLabel: 'Remove', danger: true, onConfirm: remove });
+      trgChanged();
     }
 
-    // ---- Pestaña Positions: qué posiciones del catálogo busca este trigger ----
-    // El catálogo (Positions & terms) define cada posición: nombre, áreas y términos por país.
-    // Aquí el trigger elige cuáles busca; una posición nueva entra sin elegir en todos.
-    function tabPositions(t) {
-      const sched = isSched(t);
-      return '<p class="st-hint" style="margin-bottom: var(--space-3);">' + (sched
-          ? 'The positions this trigger searches, each with its terms in each country of the trigger; where a position has no terms, it is not searched. Changes apply from the next activation.'
-          : 'The positions a user can choose in Search Positions.') +
-        ' Names, areas and terms are edited in <a href="#terms" onclick="showSection(\'terms\'); return false;">Positions &amp; terms</a>; a new position starts unselected.</p>' +
-        '<div class="st-toolbar">' +
-          '<input type="search" class="op-states-search st-search" id="trgPosQ" placeholder="Search by title or term" value="' + esc(trgPosQ) + '" oninput="trgPosQ = this.value; renderTrgPosList()">' +
-          '<div class="kp-window" role="group" aria-label="Selection">' + [['all', 'All'], ['on', 'Selected'], ['off', 'Not selected']].map(x =>
-            '<button type="button" data-trgpos="' + x[0] + '" class="' + (trgPosFilter === x[0] ? 'is-on' : '') + '" onclick="setTrgPosFilter(\'' + x[0] + '\')">' + x[1] + '</button>').join('') + '</div>' +
-        '</div>' +
-        '<div id="trgPosList">' + trgPosListHtml(t) + '</div>';
+    // ---- Lista compacta de ciudades activas para elegir las del trigger ----
+    // Un acordeón por país, grilla en columnas paginada de a 24 y búsqueda sin acentos.
+    // El estado (abiertos, página, búsqueda) vive en CITYLISTS por id y sobrevive a los re-render.
+    const CITY_PAGE = 24;
+    const CITYLISTS = {};
+    const CHEVRON = '<svg class="r4-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>';
+    function cityListHtml(o) {
+      const prev = CITYLISTS[o.id];
+      const st = prev ? prev.st : { open: {}, page: {}, q: '', qPage: {} };
+      o.countries.forEach(c => { if (!(c in st.open)) st.open[c] = o.countries.length === 1; });
+      CITYLISTS[o.id] = { o: o, st: st };
+      return '<div class="r4-citylist" id="' + o.id + '">' +
+        '<input type="search" class="op-states-search r4-citylist-search" placeholder="Search city" aria-label="Search city" value="' + esc(st.q) + '" oninput="cityListSearch(\'' + o.id + '\', this.value)">' +
+        '<div class="r4-citylist-groups" id="' + o.id + '-groups">' + cityGroupsHtml(o.id) + '</div></div>';
     }
-    function trgPosRows(t) {
-      const q = fold(trgPosQ.trim()), ids = t.positionIds || [];
-      return POSITIONS_CATALOG.filter(p => {
-        const on = ids.indexOf(p.id) >= 0;
-        if (trgPosFilter === 'on' && !on) return false;
-        if (trgPosFilter === 'off' && on) return false;
-        return !q || fold(p.name).indexOf(q) >= 0 || termsOfPos(p.id).some(x => t.countries.indexOf(x.country) >= 0 && fold(x.text).indexOf(q) >= 0);
-      }).sort((a, b) => a.name.localeCompare(b.name));
+    function cityGroupsHtml(id) {
+      const o = CITYLISTS[id].o, st = CITYLISTS[id].st;
+      const q = fold(st.q.trim());
+      const html = o.countries.map(code => {
+        const c = engineCountry(code);
+        const cities = GEO_CITIES.filter(x => x.country === code && x.isActive).sort((a, b) => a.name.localeCompare(b.name));
+        const matches = q ? cities.filter(x => fold(x.name).indexOf(q) >= 0) : cities;
+        if (q && !matches.length) return '';
+        const open = q ? true : !!st.open[code];
+        const pageMap = q ? st.qPage : st.page;
+        const pages = Math.max(1, Math.ceil(matches.length / CITY_PAGE));
+        const page = Math.min(pageMap[code] || 1, pages);
+        pageMap[code] = page;
+        const sel = cities.filter(x => o.isSelected(x.id)).length;
+        const head = '<div class="r4-citylist-head" role="button" tabindex="0" aria-expanded="' + open + '" onclick="cityGroupToggle(\'' + id + '\', \'' + code + '\')" onkeydown="if ((event.key === \'Enter\' || event.key === \' \') && event.target === this) { event.preventDefault(); cityGroupToggle(\'' + id + '\', \'' + code + '\'); }">' +
+          CHEVRON + '<strong>' + esc(c ? c.name : code) + '</strong>' +
+          '<span class="r4-citylist-count">' + sel + ' of ' + cities.length + ' selected' + (q ? ' · ' + matches.length + ' match' + (matches.length === 1 ? '' : 'es') : '') + '</span>' +
+          '<span class="r4-citylist-actions" onclick="event.stopPropagation()"><button type="button" class="r4-linkbtn" onclick="trgCityAll(\'' + code + '\', true)">All</button><button type="button" class="r4-linkbtn" onclick="trgCityAll(\'' + code + '\', false)">None</button></span></div>';
+        if (!open) return '<div class="r4-citylist-group" data-country="' + code + '">' + head + '</div>';
+        const items = matches.slice((page - 1) * CITY_PAGE, page * CITY_PAGE).map(x => {
+          const on = o.isSelected(x.id);
+          return '<label class="r4-citylist-item' + (on ? '' : ' is-off') + '" title="' + esc(x.name + ', ' + divisionName(x.division)) + '">' +
+            '<input type="checkbox"' + (on ? ' checked' : '') + ' onchange="trgCityToggle(\'' + x.id + '\', this.checked)">' +
+            '<span class="r4-cityname">' + esc(x.name) + '</span><span class="r4-citydiv">' + esc(divShort(x.division)) + '</span></label>';
+        }).join('');
+        return '<div class="r4-citylist-group" data-country="' + code + '">' + head +
+          (cities.length ? '<div class="r4-citylist-grid">' + items + '</div>' + cityPagerHtml(id, code, page, pages, matches.length) : '<div class="r4-citylist-empty">No active cities.</div>') + '</div>';
+      }).join('');
+      return html || '<div class="r4-citylist-empty">No city matches the search.</div>';
     }
-    function trgPosListHtml(t) {
-      const ids = t.positionIds || [], q = fold(trgPosQ.trim());
-      const rows = trgPosRows(t);
-      const nTerms = t.countries.reduce((n, cc) => n + triggerTerms(t, cc).length, 0);
-      const allOn = rows.length && rows.every(p => ids.indexOf(p.id) >= 0);
-      const head = '<div class="r4-svcbar"><span class="st-count" style="margin: 0;">' + ids.length + ' of ' + plural(POSITIONS_CATALOG.length, 'position') + ' selected · ' + plural(nTerms, 'term') + ' in its countries' +
-          (rows.length !== POSITIONS_CATALOG.length ? ' · ' + rows.length + ' shown' : '') + '</span>' +
-        (rows.length ? '<button type="button" class="op-actionbtn" onclick="trgPosSelectShown(' + !allOn + ')">' + (allOn ? 'Clear shown' : 'Select shown') + '</button>' : '') + '</div>';
-      if (!rows.length) return head + '<p class="r4-small r4-muted">No positions match.</p>';
-      return head + '<div class="r4-tablewrap"><table class="r4-table"><thead><tr><th style="width: 44px;" aria-label="Selected"></th><th>Position</th><th>Areas</th><th>Terms in its countries</th></tr></thead><tbody>' +
-        rows.map(p => {
-          const on = ids.indexOf(p.id) >= 0;
-          const hit = q && fold(p.name).indexOf(q) < 0 ? termsOfPos(p.id).find(x => t.countries.indexOf(x.country) >= 0 && fold(x.text).indexOf(q) >= 0) : null;
-          // Solo los países del trigger donde la posición tiene términos; en los demás no se busca.
-          const per = t.countries.map(cc => ({ cc: cc, n: termsOfPos(p.id, cc).length })).filter(x => x.n);
-          const cell = !t.countries.length ? '<span class="r4-muted r4-small">Add a country</span>'
-            : per.length ? '<span class="r4-chips">' + per.map(x =>
-                '<span class="r4-chip is-plain" title="' + esc(termsOfPos(p.id, x.cc).map(y => y.text).join(', ')) + '">' + esc(x.cc) + ' · ' + x.n + '</span>').join('') + '</span>'
-            : (on ? '<span class="r4-chip is-warn">No terms in its countries</span>' : '<span class="r4-muted r4-small">No terms in its countries</span>');
-          return '<tr' + (on ? '' : ' class="is-off"') + '><td><input type="checkbox" aria-label="Search ' + esc(p.name) + '"' + (on ? ' checked' : '') + ' onchange="trgPosToggle(\'' + p.id + '\', this.checked)"></td>' +
-            '<td><span class="r4-cellname">' + esc(p.name) + '</span>' + (hit ? '<span class="r4-cellsub">Term: ' + esc(hit.text) + ' · ' + esc(hit.country) + '</span>' : '') + '</td>' +
-            '<td><span class="r4-chips">' + (POSITION_AREAS[p.id] || []).map(a => '<span class="r4-chip is-plain">' + esc(AREA_LABELS[a] || a) + '</span>').join('') + '</span></td>' +
-            '<td>' + cell + '</td></tr>';
-        }).join('') + '</tbody></table></div>';
+    function cityPagerHtml(id, code, page, pages, total) {
+      if (total <= CITY_PAGE) return '';
+      return '<div class="r4-citylist-pager"><span>' + ((page - 1) * CITY_PAGE + 1) + '–' + Math.min(page * CITY_PAGE, total) + ' of ' + total + '</span>' +
+        '<button type="button" class="op-actionbtn" aria-label="Previous cities"' + (page === 1 ? ' disabled' : '') + ' onclick="cityListPage(\'' + id + '\', \'' + code + '\', -1)">‹</button>' +
+        '<button type="button" class="op-actionbtn" aria-label="Next cities"' + (page === pages ? ' disabled' : '') + ' onclick="cityListPage(\'' + id + '\', \'' + code + '\', 1)">›</button></div>';
     }
-    // Repinta solo la lista para no perder el foco del buscador.
-    function renderTrgPosList() { const el = document.getElementById('trgPosList'); if (el) el.innerHTML = trgPosListHtml(trgDraft); }
-    function setTrgPosFilter(f) { trgPosFilter = f; renderTriggersSection(); }
-    function trgPosToggle(id, on) {
-      const ids = trgDraft.positionIds = trgDraft.positionIds || [];
-      const i = ids.indexOf(id);
-      if (on && i < 0) ids.push(id);
-      if (!on && i >= 0) ids.splice(i, 1);
-      trgDirty = true; renderTriggersSection();
+    function refreshCityList(id) { const el = document.getElementById(id + '-groups'); if (el) el.innerHTML = cityGroupsHtml(id); }
+    function cityListSearch(id, v) { const st = CITYLISTS[id].st; st.q = v; st.qPage = {}; refreshCityList(id); }
+    function cityGroupToggle(id, code) {
+      const st = CITYLISTS[id].st;
+      if (fold(st.q.trim())) return;
+      st.open[code] = !st.open[code];
+      refreshCityList(id);
     }
-    function trgPosSelectShown(on) {
-      const shown = trgPosRows(trgDraft).map(p => p.id);
-      const ids = trgDraft.positionIds || [];
-      trgDraft.positionIds = on ? ids.concat(shown.filter(id => ids.indexOf(id) < 0)) : ids.filter(id => shown.indexOf(id) < 0);
-      trgDirty = true; renderTriggersSection();
+    function cityListPage(id, code, dir) {
+      const st = CITYLISTS[id].st;
+      const map = fold(st.q.trim()) ? st.qPage : st.page;
+      map[code] = (map[code] || 1) + dir;
+      refreshCityList(id);
     }
 
-    // ---- Pestaña Services: por país y por etapa ----
-    // Vacantes: corren todos. Empresas, decisores, correo y teléfono: en orden, con la
-    // condición para pasar al siguiente. Una etapa exige la anterior. Solo se ofrecen los
-    // servicios habilitados en el país.
-    const STAGE_HINT = {
-      vacancies: 'All the services run. The AI vacancy analysis follows.',
-      enrichment: 'In order: the next service runs only if the previous one meets the condition. The AI company analysis follows.',
-      decision_makers: 'In order, with the condition to move to the next one. The AI decision-maker analysis follows.',
-      email: 'In order, with the condition to move to the next one.',
-      phone: 'In order, with the condition to move to the next one.'
-    };
-    function tabServices(t) {
+    // ---- Pestaña Locations ----
+    function tabLocations(t) {
+      if (t.searchBy === 'company') return '<div class="r4-note">This trigger searches by company.</div>';
+      if (t.searchBy === 'none') return '<div class="r4-note">This trigger does not search openings.</div>';
+      if (!t.countries.length) return '<div class="r4-note">Add a country first.</div>';
+      return cityListHtml({ id: 'trgCityList', countries: t.countries, isSelected: id => t.locations.some(l => l.cityId === id) });
+    }
+    function trgCityToggle(id, on) {
+      const t = trgDraft;
+      t.locations = t.locations.filter(l => l.cityId !== id);
+      if (on) t.locations.push({ cityId: id });
+      trgChanged();
+    }
+    function trgCityAll(code, on) {
+      const t = trgDraft;
+      const ids = activeCityIds(code);
+      if (on) ids.forEach(id => { if (!t.locations.some(l => l.cityId === id)) t.locations.push({ cityId: id }); });
+      else t.locations = t.locations.filter(l => ids.indexOf(l.cityId) < 0);
+      trgChanged();
+    }
+
+    // ---- Pestaña Positions & terms ----
+    function tabTerms(t) {
+      if (!(t.searchBy === 'terms' || t.searchBy === 'both')) return '<div class="r4-note">This trigger does not search by terms.</div>';
       if (!t.countries.length) return '<div class="r4-note">Add a country first.</div>';
       if (!trgCountryTab || t.countries.indexOf(trgCountryTab) < 0) trgCountryTab = t.countries[0];
-      const cc = trgCountryTab;
-      ensureSvc(t, cc);
-      const incomplete = c => triggerErrors(Object.assign({}, t, { countries: [c] })).length > 0;
-      const order = stagesOf(t);
+      const code = trgCountryTab;
+      const terms = ENGINE_TERMS.filter(x => x.country === code);
+      const nActive = activeTermsOf(t, code).length;
+      const withTerms = POSITIONS_CATALOG.filter(p => terms.some(x => x.positionId === p.id));
+      const without = POSITIONS_CATALOG.filter(p => !terms.some(x => x.positionId === p.id));
       return '<div class="r4-pills" role="group" aria-label="Country">' + t.countries.map(c =>
-          '<button type="button" class="r4-pill' + (c === cc ? ' is-on' : '') + '" onclick="trgCountryTab=\'' + c + '\'; renderTriggersSection()">' + esc(countryName(c)) + (incomplete(c) ? ' · incomplete' : '') + '</button>').join('') + '</div>' +
-        '<div class="r4-svcbar"><span class="st-count" style="margin: 0;">Services of ' + esc(countryName(cc)) + '. Only the services enabled in this country are offered.</span></div>' +
-        (searchesOpenings(t) ? '' : '<div class="r4-note" style="margin-bottom: var(--space-3);">This trigger does not search openings: it starts from the company it receives.</div>') +
-        order.map((key, i) => {
-          const prev = prevStage(t, key);
-          const blocked = prev && !triggerStage(t, cc, prev).length;
-          const list = triggerStage(t, cc, key);
-          const body = blocked && !list.length ? '' : (key === 'vacancies' ? vacancyStageBody(t, cc) : orderedStageBody(t, cc, key));
-          const note = blocked ? 'Needs ' + stageLabel(prev).toLowerCase() : (list.length ? '' : 'Not used');
-          return '<section class="r4-stage' + (blocked || !list.length ? ' is-off' : '') + '"><div class="r4-stagetop"><span class="r4-stageno">' + (i + 1) + '</span><span class="r4-stagetitle">' + esc(stageLabel(key)) + '</span>' +
-            (note ? '<span class="r4-stagenote">' + esc(note) + '</span>' : '') + '</div>' +
-            (body ? '<div class="r4-stagebody">' + body + '<p class="st-hint">' + STAGE_HINT[key] + '</p></div>' : '') + '</section>';
-        }).join('');
+          '<button type="button" class="r4-pill' + (c === code ? ' is-on' : '') + '" onclick="trgCountryTab=\'' + c + '\'; renderTriggersSection()">' + esc(countryName(c)) + ' · ' + activeTermsOf(t, c).length + '/' + ENGINE_TERMS.filter(x => x.country === c).length + '</button>').join('') + '</div>' +
+        '<p class="st-count">' + nActive + ' of ' + plural(terms.length, 'term') + ' active · ' +
+          '<button type="button" class="r4-linkbtn" onclick="trgTermsAll(\'' + code + '\', true)">Activate all</button>' +
+          '<button type="button" class="r4-linkbtn" onclick="trgTermsAll(\'' + code + '\', false)">Deactivate all</button></p>' +
+        '<div class="st-list">' + (withTerms.length ? withTerms.map(p => {
+          const pt = terms.filter(x => x.positionId === p.id);
+          const n = pt.filter(x => t.activeTerms.indexOf(x.id) >= 0).length;
+          return '<article class="st-row' + (n ? '' : ' is-off') + '"><div class="st-rowhead">' +
+            '<label class="toggle-switch" title="All the terms of the position"><input type="checkbox" aria-label="All terms of ' + esc(p.name) + '"' + (n === pt.length ? ' checked' : '') + ' onchange="trgTermsPos(\'' + p.id + '\', \'' + code + '\', this.checked)"><span class="toggle-slider"></span></label>' +
+            '<span class="st-rowname">' + esc(p.name) + '</span><span class="st-rowmeta">' + n + ' of ' + pt.length + ' active</span></div>' +
+            '<div class="st-terms">' + pt.map(x => {
+              const on = t.activeTerms.indexOf(x.id) >= 0;
+              return '<button type="button" class="r4-termtog' + (on ? ' is-on' : '') + '" aria-pressed="' + on + '" onclick="trgTermToggle(\'' + x.id + '\')">' + esc(x.text) + '</button>';
+            }).join('') + '</div></article>';
+        }).join('') : '<div class="op-empty"><h3>No terms in ' + esc(countryName(code)) + '</h3><p><a href="#terms" onclick="showSection(\'terms\'); return false;">Add terms</a></p></div>') + '</div>' +
+        (without.length && withTerms.length ? '<p class="st-hint">No terms in ' + esc(countryName(code)) + ': ' + esc(without.map(p => p.name).join(', ')) + '.</p>' : '');
     }
-    function serviceOptions(cc, key, taken) {
-      return servicesForStage(key).filter(s => serviceEnabledIn(s.id, cc) && taken.indexOf(s.id) < 0)
-        .map(s => '<option value="' + s.id + '">' + esc(serviceLabel(s.id)) + '</option>');
+    function trgTermToggle(id) {
+      const a = trgDraft.activeTerms, i = a.indexOf(id);
+      if (i >= 0) a.splice(i, 1); else a.push(id);
+      trgChanged();
     }
-    function vacancyStageBody(t, cc) {
-      const list = triggerStageIds(t, cc, 'vacancies');
-      const chips = list.map(id =>
-        '<span class="r4-chip' + (serviceEnabledIn(id, cc) ? '' : ' is-warn') + '"' + (serviceEnabledIn(id, cc) ? '' : ' title="Not enabled in this country"') + '>' + esc(serviceLabel(id)) +
-        '<button type="button" aria-label="Remove ' + esc(serviceName(id)) + '" onclick="trgStageRemove(\'vacancies\', \'' + id + '\')">×</button></span>').join('');
-      const opts = serviceOptions(cc, 'vacancies', list);
-      return '<div class="r4-svcrow"><span class="r4-chips">' + (chips || '<span class="r4-chip is-warn">No service</span>') + '</span>' +
-        (opts.length ? '<select class="form-select" aria-label="Add a vacancies service" onchange="if (this.value) trgStageAdd(\'vacancies\', this.value)"><option value="">Add service…</option>' + opts.join('') + '</select>' : '') + '</div>';
+    function trgTermsPos(pid, code, on) {
+      const ids = ENGINE_TERMS.filter(x => x.country === code && x.positionId === pid).map(x => x.id);
+      trgDraft.activeTerms = trgDraft.activeTerms.filter(id => ids.indexOf(id) < 0).concat(on ? ids : []);
+      trgChanged();
     }
-    function orderedStageBody(t, cc, key) {
-      const list = triggerStage(t, cc, key);
+    function trgTermsAll(code, on) {
+      const ids = ENGINE_TERMS.filter(x => x.country === code).map(x => x.id);
+      trgDraft.activeTerms = trgDraft.activeTerms.filter(id => ids.indexOf(id) < 0).concat(on ? ids : []);
+      trgChanged();
+    }
+
+    // ---- Pestaña Services ----
+    // Openings: servicios por país. Empresas y decisores: servicios en orden, con la
+    // condición para pasar al siguiente. Los análisis acompañan a su etapa.
+    function tabServices(t) {
+      return TRIGGER_STAGES.map((s, i) => {
+        const runs = stageRuns(t, s.key);
+        let body = '';
+        if (s.key === 'vacancies') body = t.searchBy === 'none' ? '' : vacancyStageBody(t);
+        else if (s.key === 'enrichment' || s.key === 'decision_makers') body = orderedStageBody(t, s.key);
+        else if (runs) body = '<p class="r4-small">' + esc(servicesForStage(s.key).map(x => serviceLabel(x.id)).join(', ')) + '</p>';
+        const note = runs ? '' : (s.key === 'vacancies' && t.searchBy === 'none' ? 'Does not search openings' : 'Not used');
+        return '<section class="r4-stage' + (runs ? '' : ' is-off') + '"><div class="r4-stagetop"><span class="r4-stageno">' + (i + 1) + '</span><span class="r4-stagetitle">' + esc(s.label) + '</span>' +
+          (note ? '<span class="r4-stagenote">' + note + '</span>' : '') + '</div>' +
+          (body ? '<div class="r4-stagebody">' + body + '</div>' : '') + '</section>';
+      }).join('');
+    }
+    function vacancyStageBody(t) {
+      if (!t.countries.length) return '<p class="r4-small r4-muted">Add a country first.</p>';
+      return t.countries.map(code => {
+        const list = t.vacancyServices[code] || [];
+        const chips = list.map(id =>
+          '<span class="r4-chip">' + esc(serviceLabel(id)) +
+          '<button type="button" aria-label="Remove ' + esc(serviceName(id)) + '" onclick="trgVacSvc(\'' + code + '\', \'' + id + '\', false)">×</button></span>').join('');
+        const opts = servicesForStage('vacancies').filter(s => list.indexOf(s.id) < 0).map(s => '<option value="' + s.id + '">' + esc(serviceLabel(s.id)) + '</option>');
+        return '<div class="r4-svcrow"><span class="r4-svccountry">' + esc(countryName(code)) + '</span>' +
+          '<span class="r4-chips">' + (chips || '<span class="r4-chip is-warn">No service</span>') + '</span>' +
+          (opts.length ? '<select class="form-select" aria-label="Add a service for ' + esc(countryName(code)) + '" onchange="if (this.value) trgVacSvc(\'' + code + '\', this.value, true)"><option value="">Add service…</option>' + opts.join('') + '</select>' : '') +
+          '</div>';
+      }).join('');
+    }
+    function trgVacSvc(code, id, on) {
+      const t = trgDraft;
+      const list = t.vacancyServices[code] || (t.vacancyServices[code] = []);
+      if (on) { if (list.indexOf(id) < 0) list.push(id); }
+      else t.vacancyServices[code] = list.filter(x => x !== id);
+      trgChanged();
+    }
+    function orderedStageBody(t, key) {
+      const field = key === 'enrichment' ? 'enrichment' : 'decisionMakers';
+      const list = t[field];
       const items = list.map((it, i) =>
         '<li><div class="r4-orderitem"><span class="r4-orderno">' + (i + 1) + '</span>' +
-          '<span class="r4-ordername">' + esc(serviceLabel(it.serviceId)) + (serviceEnabledIn(it.serviceId, cc) ? '' : ' <span class="r4-chip is-warn">Not enabled in this country</span>') + '</span>' +
-          '<button type="button" class="cd-iconbtn" title="Move up" aria-label="Move up"' + (i === 0 ? ' disabled' : '') + ' onclick="trgOrderMove(\'' + key + '\', ' + i + ', -1)">↑</button>' +
-          '<button type="button" class="cd-iconbtn" title="Move down" aria-label="Move down"' + (i === list.length - 1 ? ' disabled' : '') + ' onclick="trgOrderMove(\'' + key + '\', ' + i + ', 1)">↓</button>' +
-          '<button type="button" class="cd-iconbtn" title="Remove" aria-label="Remove" onclick="trgStageRemove(\'' + key + '\', \'' + it.serviceId + '\')">×</button></div>' +
+          '<span class="r4-ordername">' + esc(serviceLabel(it.serviceId)) + '</span>' +
+          '<button type="button" class="cd-iconbtn" title="Move up" aria-label="Move up"' + (i === 0 ? ' disabled' : '') + ' onclick="trgOrderMove(\'' + field + '\', ' + i + ', -1)">↑</button>' +
+          '<button type="button" class="cd-iconbtn" title="Move down" aria-label="Move down"' + (i === list.length - 1 ? ' disabled' : '') + ' onclick="trgOrderMove(\'' + field + '\', ' + i + ', 1)">↓</button>' +
+          '<button type="button" class="cd-iconbtn" title="Remove" aria-label="Remove" onclick="trgOrderRemove(\'' + field + '\', ' + i + ')">×</button></div>' +
           (i < list.length - 1
-            ? '<div class="r4-orderpass">Next service if <select class="form-select" aria-label="Condition for the next service" onchange="trgOrderPass(\'' + key + '\', ' + i + ', this.value)">' +
-                Object.keys(PASS_CONDITIONS).filter(k => key === 'enrichment' || k === 'not_found').map(k => '<option value="' + k + '"' + (it.pass === k ? ' selected' : '') + '>' + PASS_CONDITIONS[k].toLowerCase() + '</option>').join('') + '</select></div>'
+            ? '<div class="r4-orderpass">Next service if <select class="form-select" aria-label="Condition for the next service" onchange="trgOrderPass(\'' + field + '\', ' + i + ', this.value)">' +
+                Object.keys(PASS_CONDITIONS).map(k => '<option value="' + k + '"' + (it.pass === k ? ' selected' : '') + '>' + PASS_CONDITIONS[k].toLowerCase() + '</option>').join('') + '</select></div>'
             : '') + '</li>').join('');
-      const opts = serviceOptions(cc, key, list.map(x => x.serviceId));
+      const opts = servicesForStage(key).filter(s => !list.some(x => x.serviceId === s.id)).map(s => '<option value="' + s.id + '">' + esc(serviceLabel(s.id)) + '</option>');
       return '<ol class="r4-order">' + (items || '<li class="r4-small r4-muted">No service.</li>') + '</ol>' +
-        (opts.length ? '<select class="form-select r4-addsel" style="max-width: 320px; font-size: var(--text-xs);" aria-label="Add a service" onchange="if (this.value) trgStageAdd(\'' + key + '\', this.value)"><option value="">Add service…</option>' + opts.join('') + '</select>'
-          : (list.length ? '' : '<p class="r4-small r4-muted">No service of this stage is enabled in ' + esc(countryName(cc)) + '.</p>'));
+        (opts.length ? '<select class="form-select r4-addsel" style="max-width: 320px; font-size: var(--text-xs);" aria-label="Add a service" onchange="if (this.value) trgOrderAdd(\'' + field + '\', this.value)"><option value="">Add service…</option>' + opts.join('') + '</select>' : '');
     }
     // La condición de paso es del servicio que cede el turno: el último no la tiene.
     function normalizeOrder(list) { list.forEach((x, i) => { x.pass = i === list.length - 1 ? null : (x.pass || 'not_found'); }); }
-    const curStage = key => ensureSvc(trgDraft, trgCountryTab)[key];
-    function trgStageAdd(key, id) {
-      const l = curStage(key);
-      if (key === 'vacancies') { if (l.indexOf(id) < 0) l.push(id); }
-      else { l.push({ serviceId: id, pass: null }); normalizeOrder(l); }
-      trgChanged();
-    }
-    // Quitar el último servicio de una etapa deja sin sentido las siguientes: se confirma y se vacían.
-    function trgStageRemove(key, id) {
-      const s = ensureSvc(trgDraft, trgCountryTab);
-      const rest = s[key].filter(x => (typeof x === 'string' ? x : x.serviceId) !== id);
-      const after = stagesOf(trgDraft).slice(stagesOf(trgDraft).indexOf(key) + 1).filter(k => s[k].length);
-      const apply = () => { s[key] = rest; normalizeOrder(rest.filter(x => typeof x !== 'string')); if (!rest.length) after.forEach(k => { s[k] = []; }); trgChanged(); };
-      if (rest.length || !after.length) { apply(); return; }
-      openConfirmPopup({ title: 'Remove service', message: 'It is the last service of ' + stageLabel(key).toLowerCase() + '. The later stages of ' + countryName(trgCountryTab) + ' are cleared too: ' + after.map(k => stageLabel(k).toLowerCase()).join(', ') + '.', highlight: serviceName(id), confirmLabel: 'Remove', danger: true, onConfirm: apply });
-    }
-    function trgOrderMove(key, i, dir) {
-      const l = curStage(key), j = i + dir;
+    function trgOrderAdd(field, id) { trgDraft[field].push({ serviceId: id, pass: null }); normalizeOrder(trgDraft[field]); trgChanged(); }
+    function trgOrderMove(field, i, dir) {
+      const l = trgDraft[field], j = i + dir;
       if (j < 0 || j >= l.length) return;
       const tmp = l[i]; l[i] = l[j]; l[j] = tmp;
       normalizeOrder(l); trgChanged();
     }
-    function trgOrderPass(key, i, v) { curStage(key)[i].pass = v; trgChanged(); }
+    function trgOrderRemove(field, i) { trgDraft[field].splice(i, 1); normalizeOrder(trgDraft[field]); trgChanged(); }
+    function trgOrderPass(field, i, v) { trgDraft[field][i].pass = v; trgChanged(); }
+
     function saveTrigger() {
       const t = trgDraft;
       if (!t.name || !t.name.trim()) { trgTab = 'general'; renderTriggersSection(); showToast('The trigger needs a name', 'error'); return; }
-      if (isSched(t) && !t.activation.days.length) { trgTab = 'general'; renderTriggersSection(); showToast('Choose at least one weekday', 'error'); return; }
-      if (isSched(t) && !t.activation.time) { showToast('Choose the time of the schedule', 'error'); return; }
-      if (ENGINE_TRIGGERS.some(x => x.id !== t.id && !x.deletedAt && fold(x.name) === fold(t.name))) { showToast('Another trigger already has that name', 'error'); return; }
-      // Lo que quedó fuera de los países del trigger no se guarda.
-      Object.keys(t.services || {}).forEach(c => { if (t.countries.indexOf(c) < 0) delete t.services[c]; });
-      t.countries.forEach(cc => CASCADE_STAGES.forEach(k => normalizeOrder(ensureSvc(t, cc)[k])));
-      if (isSched(t)) t.searchBy = t.startsFrom === 'clients' ? 'company' : 'terms';
-      const errs = triggerErrors(t);
-      if (t.isActive && errs.length) { showToast('To save it active: ' + errs[0] + '. You can save it inactive.', 'error'); return; }
-      const apply = () => {
-        const copy = JSON.parse(JSON.stringify(t)); delete copy._isNew;
-        const i = ENGINE_TRIGGERS.findIndex(x => x.id === t.id);
-        if (i >= 0) ENGINE_TRIGGERS[i] = copy; else ENGINE_TRIGGERS.push(copy);
-        saveTriggers();
-        const wasNew = t._isNew;
-        t._isNew = false; trgDirty = false;
-        setTrgHash(t.id);
-        renderTriggersSection();
-        showToast(t.name + (wasNew ? ' created' : ' saved') + (wasNew ? '' : '. Changes apply from the next activation'), 'success');
-      };
-      const prev = engineTrigger(t.id);
-      if (prev && prev.isActive && !t.isActive) {
-        openConfirmPopup({ title: 'Deactivate trigger', message: deactivateMessage(t), highlight: t.name, icon: ICON_POWER, confirmLabel: 'Save and deactivate', danger: true, onConfirm: apply });
-        return;
-      }
-      apply();
+      if (t.activation.mode === 'cron' && !t.activation.days.length) { trgTab = 'general'; renderTriggersSection(); showToast('Choose at least one weekday', 'error'); return; }
+      if (t.activation.mode === 'cron' && !t.activation.time) { showToast('Choose the time of the schedule', 'error'); return; }
+      if (ENGINE_TRIGGERS.some(x => x.id !== t.id && fold(x.name) === fold(t.name))) { showToast('Another trigger already has that name', 'error'); return; }
+      // Limpieza: lo que quedó fuera de los países del trigger no se guarda.
+      t.locations = t.locations.filter(l => { const c = GEO_CITIES.find(x => x.id === l.cityId); return c && t.countries.indexOf(c.country) >= 0; });
+      Object.keys(t.vacancyServices).forEach(c => { if (t.countries.indexOf(c) < 0) delete t.vacancyServices[c]; });
+      t.activeTerms = t.activeTerms.filter(id => { const x = ENGINE_TERMS.find(y => y.id === id); return x && t.countries.indexOf(x.country) >= 0; });
+      normalizeOrder(t.enrichment); normalizeOrder(t.decisionMakers);
+      const copy = JSON.parse(JSON.stringify(t)); delete copy._isNew;
+      const i = ENGINE_TRIGGERS.findIndex(x => x.id === t.id);
+      if (i >= 0) ENGINE_TRIGGERS[i] = copy; else ENGINE_TRIGGERS.push(copy);
+      saveTriggers();
+      const wasNew = t._isNew;
+      t._isNew = false; trgDirty = false;
+      setTrgHash(t.id);
+      renderTriggersSection();
+      renderTerms();
+      showToast(t.name + (wasNew ? ' created' : ' saved'), 'success');
     }
 
     /* ========================================================================
@@ -1076,8 +1002,8 @@
        La lista muestra áreas y, por país, cuántos términos tiene cada posición. La
        edición trabaja sobre una copia (posDraft): nombre, áreas y términos por país en
        acordeón; un país nuevo de Geografía aparece ahí listo para recibir términos.
-       El catálogo solo define la posición; cada trigger elige cuáles busca (pestaña
-       Positions) y una nueva entra sin elegir. En un país sin términos no se busca.
+       Un término nuevo entra inactivo en todos los triggers. Una posición pausada no se
+       busca en ningún país; un país sin términos es como si estuviera pausada en él.
        ======================================================================== */
     const POS_PAGE = 15;
     let posPage = 1, posDraft = null, posOpen = {};
@@ -1103,23 +1029,27 @@
       posPage = Math.min(posPage, pages);
       const slice = rows.slice((posPage - 1) * POS_PAGE, posPage * POS_PAGE);
       document.getElementById('termList').innerHTML = rows.length
-        ? '<table class="r4-table"><thead><tr><th>Position</th><th>Areas</th><th>Countries</th><th>Triggers</th><th class="num">Terms</th><th></th></tr></thead><tbody>' +
+        ? '<table class="r4-table"><thead><tr><th style="width: 56px;">Active</th><th>Position</th><th>Areas</th><th>Countries</th><th class="num">Terms</th><th></th></tr></thead><tbody>' +
           slice.map(p => {
             const all = termsOfPos(p.id);
             const byCountry = ENGINE_COUNTRIES.map(c => ({ c: c, n: all.filter(t => t.country === c.code).length })).filter(x => x.n);
             const hit = q && fold(p.name).indexOf(q) < 0 ? termsOfPos(p.id, cc).find(t => fold(t.text).indexOf(q) >= 0) : null;
-            const trs = ENGINE_TRIGGERS.filter(x => !x.deletedAt && (x.positionIds || []).indexOf(p.id) >= 0);
-            return '<tr class="is-click" onclick="openPositionModal(\'' + p.id + '\')">' +
+            return '<tr class="is-click' + (p.isActive === false ? ' is-off' : '') + '" onclick="openPositionModal(\'' + p.id + '\')">' +
+              '<td onclick="event.stopPropagation()"><label class="toggle-switch" title="' + (p.isActive === false ? 'Paused' : 'Active') + '"><input type="checkbox" aria-label="' + esc(p.name) + ' active"' + (p.isActive === false ? '' : ' checked') + ' onchange="setPositionActive(\'' + p.id + '\', this.checked)"><span class="toggle-slider"></span></label></td>' +
               '<td><span class="r4-cellname">' + esc(p.name) + '</span>' + (hit ? '<span class="r4-cellsub">Term: ' + esc(hit.text) + ' · ' + esc(hit.country) + '</span>' : '') + '</td>' +
               '<td><span class="r4-chips">' + (POSITION_AREAS[p.id] || []).map(a => '<span class="r4-chip is-plain">' + esc(AREA_LABELS[a] || a) + '</span>').join('') + '</span></td>' +
               '<td><span class="r4-chips">' + (byCountry.length ? byCountry.map(x => '<span class="r4-chip' + (cc === x.c.code ? '' : ' is-plain') + '" title="' + esc(x.c.name + ' · ' + plural(x.n, 'term')) + '">' + esc(x.c.code) + ' · ' + x.n + '</span>').join('') : '<span class="r4-muted r4-small">No terms</span>') + '</span></td>' +
-              '<td>' + (trs.length ? '<span class="r4-chips">' + trs.map(x => '<span class="r4-chip is-plain" title="' + (x.isActive ? 'Active' : 'Inactive') + '">' + esc(x.name) + '</span>').join('') + '</span>' : '<span class="r4-muted r4-small">None</span>') + '</td>' +
               '<td class="num">' + termsOfPos(p.id, cc).length + '</td>' +
               '<td class="nowrap"><button class="op-actionbtn" onclick="event.stopPropagation(); openPositionModal(\'' + p.id + '\')">Edit</button></td></tr>';
           }).join('') + '</tbody></table>'
         : '<div class="op-empty"><h3>No position matches</h3><p>Try another position, term or country.</p></div>';
       renderPager('termPagination', rows.length, posPage, n => { posPage = n; renderTerms(); }, POS_PAGE);
       renderNavCounts();
+    }
+    function setPositionActive(id, on) {
+      const p = POSITIONS_CATALOG.find(x => x.id === id); if (!p) return;
+      p.isActive = on; savePositionsCatalog(); renderTerms();
+      showToast(p.name + (on ? ' active' : ' paused'), 'success');
     }
     function nextTermId() {
       const max = ENGINE_TERMS.reduce((m, t) => Math.max(m, Number(String(t.id).replace(/\D/g, '')) || 0), 0);
@@ -1139,7 +1069,7 @@
           checks('psArea', Object.keys(AREA_LABELS).map(k => ({ value: k, label: AREA_LABELS[k] })), v => areas.indexOf(v) >= 0) + '</div>' +
         '<div class="form-group" style="margin-top: 16px;"><span class="form-label">Terms by country</span>' +
           '<div class="r4-citylist-groups" id="psTerms">' + posTermsHtml() + '</div>' +
-          '<p class="st-hint">Each trigger chooses in its Positions tab whether it searches this position, with its terms in the trigger&rsquo;s countries. A new position starts unselected.</p></div>' +
+          '<p class="st-hint">New terms start inactive in every trigger.</p></div>' +
         '<div class="r4-err" id="cfgErr" style="display:none"></div>';
       const buttons = [];
       if (p) buttons.push({ label: 'Delete', kind: 'danger', left: true, action: () => deletePosition(p.id) });
@@ -1213,8 +1143,9 @@
       const keep = posDraft.terms.filter(t => t.id).map(t => t.id);
       const removed = ENGINE_TERMS.filter(t => t.positionId === pid && keep.indexOf(t.id) < 0).map(t => t.id);
       for (let i = ENGINE_TERMS.length - 1; i >= 0; i--) if (removed.indexOf(ENGINE_TERMS[i].id) >= 0) ENGINE_TERMS.splice(i, 1);
+      if (removed.length) ENGINE_TRIGGERS.forEach(tr => { tr.activeTerms = tr.activeTerms.filter(x => removed.indexOf(x) < 0); });
       posDraft.terms.filter(t => !t.id).forEach(t => ENGINE_TERMS.push({ id: nextTermId(), positionId: pid, country: t.country, text: t.text }));
-      savePositionsCatalog(); saveTerms();
+      savePositionsCatalog(); saveTerms(); if (removed.length) saveTriggers();
       closeCfgModal(); renderTerms();
       showToast(name + (id ? ' saved' : ' created'), 'success');
     }
@@ -1222,13 +1153,12 @@
       const p = POSITIONS_CATALOG.find(x => x.id === id); if (!p) return;
       const n = termsOfPos(id).length;
       closeCfgModal();
-      const trs = ENGINE_TRIGGERS.filter(x => !x.deletedAt && (x.positionIds || []).indexOf(id) >= 0).map(x => x.name);
-      openConfirmPopup({ title: 'Delete position', message: (n ? 'Its ' + plural(n, 'term') + ' are deleted too.' : 'The position leaves the catalog.') + (trs.length ? ' It stops being searched by ' + trs.join(', ') + '.' : ''), highlight: p.name, confirmLabel: 'Delete', danger: true,
+      openConfirmPopup({ title: 'Delete position', message: n ? 'Its ' + plural(n, 'term') + ' are deleted too.' : 'The position leaves the catalog.', highlight: p.name, confirmLabel: 'Delete', danger: true,
         onConfirm: () => {
           const ids = termsOfPos(id).map(t => t.id);
           for (let i = ENGINE_TERMS.length - 1; i >= 0; i--) if (ids.indexOf(ENGINE_TERMS[i].id) >= 0) ENGINE_TERMS.splice(i, 1);
+          ENGINE_TRIGGERS.forEach(tr => { tr.activeTerms = tr.activeTerms.filter(x => ids.indexOf(x) < 0); });
           POSITIONS_CATALOG.splice(POSITIONS_CATALOG.indexOf(p), 1); delete POSITION_AREAS[id];
-          ENGINE_TRIGGERS.forEach(x => { if (x.positionIds) x.positionIds = x.positionIds.filter(y => y !== id); });
           savePositionsCatalog(); saveTerms(); saveTriggers(); renderTerms();
           showToast(p.name + ' deleted', 'success');
         } });
@@ -1388,7 +1318,7 @@
       const country = engineCountry(code);
       const divs = divsOf(code);
       const curDiv = c ? c.division : (divCode || '');
-      const used = c ? ENGINE_TRIGGERS.filter(t => !t.deletedAt && (t.searchBy === 'terms' || t.searchBy === 'both') && t.countries.indexOf(c.country) >= 0).map(t => t.name) : [];
+      const used = c ? ENGINE_TRIGGERS.filter(t => t.locations.some(l => l.cityId === c.id)).map(t => t.name) : [];
       const body =
         '<div class="r4-grid2">' +
           '<div class="form-group"><label class="form-label" for="ctName">City</label><input class="form-input" id="ctName" maxlength="60" value="' + esc(c ? c.name : '') + '"></div>' +
@@ -1396,7 +1326,7 @@
             '<option value="">Select…</option>' + divs.map(d => '<option value="' + d.code + '"' + (d.code === curDiv ? ' selected' : '') + '>' + esc(d.name) + '</option>').join('') + '</select></div>' +
         '</div>' +
         '<div class="form-group" style="margin-top: 12px;"><label class="r4-check"><input type="checkbox" id="ctActive"' + (!c || c.isActive ? ' checked' : '') + '><span>Active</span></label></div>' +
-        (used.length ? '<p class="st-hint">While active, it is searched by ' + esc(used.join(', ')) + '.</p>' : '') +
+        (used.length ? '<p class="st-hint">Used by ' + esc(used.join(', ')) + '.</p>' : '') +
         '<div class="r4-err" id="cfgErr" style="display:none"></div>';
       const buttons = [];
       if (c) buttons.push({ label: 'Delete', kind: 'danger', left: true, disabled: used.length > 0, title: 'Remove it from ' + used.join(', ') + ' first', action: () => deleteCity(c.id) });
@@ -1530,7 +1460,7 @@
     /* ========================================================================
        PROMPTS BY COUNTRY — desplegable por país con sus prompts
        Cada prompt es de un país y de un servicio de análisis; un país puede tener
-       varios del mismo servicio. Se crean, se editan, se copian y se borran; cada guardado sube la versión.
+       varios del mismo servicio. Sin versiones: se crean, se editan, se copian y se borran.
        ======================================================================== */
     const PROMPT_MODELS = ['gpt-4.1-mini', 'gpt-4.1', 'gpt-4o-mini'];
     const promptService = id => (PROMPT_SERVICES.find(s => s.id === id) || { name: id });
@@ -1714,7 +1644,7 @@
     // El conteo del rail: activo sobre total, o el tamaño del catálogo.
     function renderNavCounts() {
       const set = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
-      set('navCountTriggers', ENGINE_TRIGGERS.filter(t => t.isActive && !t.deletedAt).length + ' / ' + ENGINE_TRIGGERS.filter(t => !t.deletedAt).length);
+      set('navCountTriggers', ENGINE_TRIGGERS.filter(t => t.isActive).length + ' / ' + ENGINE_TRIGGERS.length);
       set('navCountTerms', String(POSITIONS_CATALOG.length));
       set('navCountGeo', String(ENGINE_COUNTRIES.length));
       set('navCountRoles', String(DECISION_ROLES.length));

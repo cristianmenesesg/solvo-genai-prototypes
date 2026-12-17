@@ -359,7 +359,7 @@
       // Estados, provincias y ciudades de la sede, de cualquier país (rbac 20.14).
       {
         key: 'locations', group: 'Company', label: 'Locations', type: 'multi', def: [],
-        searchable: true, typeToSearch: true, searchPlaceholder: 'Type a city or state',
+        searchable: true, searchPlaceholder: 'Search city or state',
         hint: 'State, province or city of the company headquarters, in the selected countries.',
         options: function () { return locationItems(locationCountries(draft)); },
         chip: function (v) { return locationsChip(v); },
@@ -525,7 +525,6 @@
       },
       {
         key: 'position', group: 'Positions', label: 'Catalog position', type: 'multi', cols: 1, def: [],
-        searchable: true, searchPlaceholder: 'Search a position',
         hint: 'Catalog positions the company is hiring for.',
         options: POSITIONS_CATALOG.map(function (p) { return { value: p.id, label: p.name }; }),
         chip: function (v) { return 'Hiring: ' + (v.length === 1 ? getPositionName(v[0]) : v.length + ' positions'); },
@@ -1139,7 +1138,7 @@
         icon: SHELL_ICONS.position,
         allLabel: 'All positions',
         plural: 'positions',
-        searchPlaceholder: 'Search a position',
+        search: false,
         items: POSITIONS_CATALOG.map(function (x) { return { value: x.id, label: x.name }; }),
         value: state.filters.position,
         onChange: function (v) { applyQuick('position', v); }
@@ -1164,9 +1163,7 @@
         allLabel: 'All locations',
         plural: 'locations',
         summary: locationsSummary,
-        searchPlaceholder: 'Type a city or state',
-        typeToSearch: true,
-        typeHint: LOCATION_TYPE_HINT,
+        searchPlaceholder: 'Search city or state',
         items: locationItems(locationCountries(state.filters)),
         value: state.filters.locations,
         onChange: function (v) { applyQuick('locations', v); }
@@ -1346,8 +1343,8 @@
       // Buscador del criterio: filtra sin repintar y conserva lo escrito entre repintados.
       const filter = document.getElementById('panelFilter');
       if (filter) {
-        filterPanelOptions(panel, filter.value, f.typeToSearch && LOCATION_TYPE_HINT);
-        filter.oninput = function () { panelFilterQuery[f.key] = filter.value; filterPanelOptions(panel, filter.value, f.typeToSearch && LOCATION_TYPE_HINT); };
+        filterPanelOptions(panel, filter.value);
+        filter.oninput = function () { panelFilterQuery[f.key] = filter.value; filterPanelOptions(panel, filter.value); };
       }
 
       const clear = document.getElementById('panelClear');

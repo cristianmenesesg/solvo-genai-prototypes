@@ -157,6 +157,16 @@ export const products = [
         versions: [{ label: 'App', file: 'index.html' }],
       },
       {
+        id: 'platform-ui-fase-2-1',
+        nombre: 'Platform UI — Fase 2.1',
+        categoria: 'App',
+        bundle: 'solvo-platform-ui-fase-2-1',
+        tokens: 'platform',
+        multipage: true,
+        notas: 'La Fase 2 con el refinamiento de los triggers y la integración de los servicios del motor con la plataforma. Los triggers son programados o a pedido y se configuran en tres pestañas: General, Services, con la secuencia de servicios por país y su respaldo, y Positions. Settings suma Services, el catálogo de servicios del motor por etapa con un solo servicio de IA, y las versiones de cada prompt. Cada vacante, empresa y decisor muestra el servicio que la trajo, con su filtro, y las fichas no repiten en la información lo que ya dice la cabecera. Arranca en el login; usá el selector de usuario demo para entrar.',
+        versions: [{ label: 'App', file: 'index.html' }],
+      },
+      {
         id: 'system-map',
         nombre: 'Mapa del sistema',
         categoria: 'Diagrama',
