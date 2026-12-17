@@ -1788,19 +1788,17 @@
     // ---- Services: catálogo de solo lectura ----
     // Un servicio llega con su desarrollo (cada feature del motor lo deja cargado con su etapa
     // y su proveedor); aquí solo se consulta. Lo que recibe y entrega cada etapa (una vez, en su encabezado) sale
-    // de la especificación del motor; «Used by» se calcula de los triggers y los envíos programados.
+    // de la especificación del motor; «Used by» se calcula de los triggers. El envío de correo frío no se muestra: está suspendido.
     const SVC_IO = {
       vacancies: { in: 'Terms and active cities, or current clients', out: 'The openings published in its portal within the trigger\u2019s window' },
       enrichment: { in: 'The company of each opening', out: 'The company with its domain, size and industry' },
       decision_makers: { in: 'The qualified companies', out: 'Up to 10 people with decision titles, without their email or phone' },
       email: { in: 'The people selected for email', out: 'Their email and its verification: valid, catch-all or unverified' },
       phone: { in: 'The people selected for phone', out: 'Their phone' },
-      ai: { in: 'Each opening, company and person, with the prompt of its country and its use', out: 'The opening in the single format and whether remote talent can fill it; the company qualified against its country\u2019s ideal customer profile; each person with role and level' },
-      outreach: { in: 'The leads of a scheduled send', out: 'The cold email, sent' }
+      ai: { in: 'Each opening, company and person, with the prompt of its country and its use', out: 'The opening in the single format and whether remote talent can fill it; the company qualified against its country\u2019s ideal customer profile; each person with role and level' }
     };
     function serviceUsers(s) {
       const live = ENGINE_TRIGGERS.filter(t => !t.deletedAt);
-      if (s.stage === 'outreach') return OUTREACH_SCHEDULES.filter(o => o.serviceId === s.id).map(o => '<a href="#outreach">' + esc(o.name) + '</a>');
       // El servicio de IA lo usan todos los triggers que corren alguna etapa.
       const used = (t, cc) => s.stage === 'ai' ? Object.keys(STAGE_AI).some(k => triggerStage(t, cc, k).length) : triggerStageIds(t, cc, s.stage).indexOf(s.id) >= 0;
       return live.filter(t => t.countries.some(cc => used(t, cc)))
@@ -1811,7 +1809,7 @@
     function renderServiceCatalog() {
       const el = document.getElementById('svcCatalog'); if (!el) return;
       // El servicio de IA va en su propio grupo, después de las etapas que analiza.
-      const groups = ENGINE_STAGES.filter(st => st.key !== 'outreach').concat([AI_GROUP], ENGINE_STAGES.filter(st => st.key === 'outreach'));
+      const groups = ENGINE_STAGES.filter(st => st.key !== 'outreach').concat([AI_GROUP]);
       el.innerHTML = groups.map(st => {
         const list = ENGINE_SERVICES.filter(s => s.stage === st.key);
         if (!list.length) return '';

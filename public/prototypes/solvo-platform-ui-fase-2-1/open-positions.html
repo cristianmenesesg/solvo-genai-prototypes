@@ -885,13 +885,12 @@
     // decisores de cada empresa, así que se puede trabajar solo. El acompañante agrega las
     // personas de esas empresas, una fila por contacto; una empresa sin contactos no aporta filas.
     // Columnas de Release 4. Se arman a partir del contrato de rbac: País, División y
-    // Ciudad van detrás de Ubicación; Trigger delante de Fuentes, que ocupa el lugar de
-    // Fuente (el portal), porque una vacante puede tener varias. Los encabezados siguen
-    // en español: son contrato.
+    // Ciudad van detrás de Ubicación, y Trigger delante de Fuente, que trae el servicio de
+    // origen de la vacante. Los encabezados siguen en español: son contrato.
     const EXPORT_COLUMNS_VACANCIES_R4 = (function () {
       const cols = EXPORT_COLUMNS_VACANCIES.slice();
       cols.splice(cols.indexOf('Ubicación') + 1, 0, 'País', 'División', 'Ciudad');
-      cols.splice(cols.indexOf('Fuente'), 1, 'Trigger', 'Fuentes');
+      cols.splice(cols.indexOf('Fuente'), 0, 'Trigger');
       return cols;
     })();
 
@@ -901,14 +900,13 @@
     function buildVacancyExportRowsR4(vacancies) {
       const rows = vacancies.map(function (v) {
         const row = buildVacancyExportRows([v])[0];
-        delete row['Fuente'];
         return Object.assign(row, {
           'País': countryName(v.countryCode),
           'División': v.divisionCode ? divisionName(v.divisionCode) : '',
           // La ciudad fuera del catálogo se entrega como la publicó el aviso.
           'Ciudad': v.cityId ? cityName(v.cityId) : (v.cityRaw || ''),
           'Trigger': (v.triggerIds || []).map(triggerName).join(' | '),
-          'Origen': v.originServiceId ? serviceLabel(v.originServiceId) : 'Manual'
+          'Fuente': v.originServiceId ? serviceLabel(v.originServiceId) : 'Manual'
         });
       });
       return sortForExport(rows, 'Detectada', 'Empresa');

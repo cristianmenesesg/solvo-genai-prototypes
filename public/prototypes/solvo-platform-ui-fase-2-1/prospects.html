@@ -916,8 +916,9 @@
         });
       });
     }
-    // Acompañante de posiciones: país, división, ciudad, trigger y fuentes de cada aviso.
-    const VACANCY_COLUMNS_R4 = EXPORT_COLUMNS_VACANCIES.concat(['País', 'División', 'Ciudad', 'Trigger', 'Fuentes']);
+    // Acompañante de posiciones: país, división, ciudad y trigger de cada aviso; Fuente trae
+    // el servicio de origen.
+    const VACANCY_COLUMNS_R4 = EXPORT_COLUMNS_VACANCIES.concat(['País', 'División', 'Ciudad', 'Trigger']);
     function vacancyRowsR4(vacancies) {
       const rows = [];
       vacancies.forEach(function (v) {
@@ -926,7 +927,7 @@
             'País': countryName(v.countryCode), 'División': divisionName(v.divisionCode),
             'Ciudad': v.cityId ? cityName(v.cityId) : (v.cityRaw || ''),
             'Trigger': (v.triggerIds || []).map(triggerName).join(' | '),
-            'Origen': v.originServiceId ? serviceLabel(v.originServiceId) : 'Manual'
+            'Fuente': v.originServiceId ? serviceLabel(v.originServiceId) : 'Manual'
           }));
         });
       });
