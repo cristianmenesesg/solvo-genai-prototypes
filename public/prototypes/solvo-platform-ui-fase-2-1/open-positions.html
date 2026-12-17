@@ -4,11 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Open Positions - Solvo Platform</title>
-  <link rel="stylesheet" href="tokens.css?v=20261207f" />
-  <link rel="stylesheet" href="theme.css?v=20261207f" />
-  <link rel="stylesheet" href="styles.css?v=20261207f">
-  <link rel="stylesheet" href="r4-lists.css?v=20261207f">
-  <script src="theme.js?v=20261207f"></script>
+  <link rel="stylesheet" href="tokens.css?v=20261217a" />
+  <link rel="stylesheet" href="theme.css?v=20261217a" />
+  <link rel="stylesheet" href="styles.css?v=20261217a">
+  <link rel="stylesheet" href="r4-lists.css?v=20261217a">
+  <script src="theme.js?v=20261217a"></script>
 </head>
 <body>
   <!-- Mobile Header -->
@@ -128,7 +128,7 @@
     </div>
   </div>
 
-  <script src="rbac.js?v=20261207f"></script>
+  <script src="rbac.js?v=20261217a"></script>
   <script>
     /* ------------------------------------------------------------------------
        Open Positions — listado de vacantes (antes "Vacancies").
@@ -233,10 +233,7 @@
         hint: 'State of the vacancy. The list starts on viable vacancies.',
         def: ['viable'], neutral: [],
         options: Object.keys(VACANCY_STATES).map(function (k) {
-          const notes = {
-            detected: 'Not analyzed yet', analyzed: 'Analyzed without a verdict', viable: 'Default',
-            discarded: 'Not coverable remotely', closed: 'Not seen in 30 days'
-          };
+          const notes = { detected: 'Not analyzed yet', viable: 'Default', discarded: 'Not coverable remotely' };
           return { value: k, label: VACANCY_STATES[k].label, note: notes[k] };
         }),
         chip: function (v) {
@@ -316,8 +313,8 @@
       },
       {
         key: 'locations', group: 'Location', label: 'Locations', type: 'multi', def: [], neutral: [],
-        searchable: true, typeToSearch: true, searchPlaceholder: 'Type a city or state',
-        hint: 'States, provinces and cities of the selected countries.',
+        accordion: true, searchPlaceholder: 'Search a city or state',
+        hint: 'States, provinces and cities of the selected countries, by country.',
         options: function () { return locationItems(countriesIn(draft)); },
         chip: function (v) { return locationsChip(v); },
         test: function (vac, v) { return locationMatches(vac, v); }
@@ -1236,6 +1233,11 @@
           '<div><label for="dateTo">To</label><input type="date" id="dateTo" value="' + esc((v && v.to) || '') + '"></div>' +
         '</div>' +
         '<div class="op-hint">A custom range replaces the preset above. Leave “To” empty to reach today.</div>';
+      } else if (f.accordion) {
+        // Por país, en acordeón, con buscador y 20 por página (renderLocAccordion, rbac.js).
+        body = '<input type="search" class="op-states-search op-panel-search" id="locSearch" autocomplete="off" placeholder="' + esc(f.searchPlaceholder) +
+            '" aria-label="' + esc(f.searchPlaceholder) + '" value="' + esc(panelFilterQuery[f.key] || '') + '">' +
+          '<div class="op-acclist" id="locAcc"></div>';
       } else {
         const isMulti = f.type === 'multi';
         body = (f.searchable
@@ -1253,7 +1255,7 @@
         }).join('') + '</div>';
       }
 
-      const canSelectAll = f.type === 'multi' && opts.length > 2 && (!v || v.length < opts.length) && f.key !== 'country' && !f.searchable;
+      const canSelectAll = f.type === 'multi' && opts.length > 2 && (!v || v.length < opts.length) && f.key !== 'country' && !f.searchable && !f.accordion;
       panel.innerHTML =
         '<div class="op-panel-head">' +
           '<div class="op-panel-heading">' +
@@ -1287,7 +1289,16 @@
       const dmNone = document.getElementById('dmNone');
       if (dmNone) dmNone.onclick = function () { draft[f.key] = { mode: 'with', roles: [] }; renderModal(); };
 
-      panel.querySelectorAll('input[type="checkbox"], input[type="radio"]').forEach(function (input) {
+      const locMount = document.getElementById('locAcc');
+      if (locMount) {
+        const drawLoc = function () {
+          renderLocAccordion(locMount, opts, draft[f.key] || [], function (next) { draft[f.key] = next; renderModal(); }, panelFilterQuery[f.key] || '');
+        };
+        drawLoc();
+        document.getElementById('locSearch').oninput = function () { panelFilterQuery[f.key] = this.value; locAccState.page = {}; drawLoc(); };
+      }
+
+      if (!f.accordion) panel.querySelectorAll('input[type="checkbox"], input[type="radio"]').forEach(function (input) {
         input.onchange = function () {
           if (f.type === 'multi') {
             draft[f.key] = Array.prototype.slice.call(panel.querySelectorAll('input:checked')).map(function (i) { return i.value; });

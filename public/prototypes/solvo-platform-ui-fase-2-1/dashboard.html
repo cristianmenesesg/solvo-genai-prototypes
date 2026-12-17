@@ -4,11 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Dashboard - Solvo Platform</title>
-  <link rel="stylesheet" href="tokens.css?v=20261207f" />
-  <link rel="stylesheet" href="theme.css?v=20261207f" />
-  <link rel="stylesheet" href="styles.css?v=20261207f">
-  <link rel="stylesheet" href="r4-lists.css?v=20261207f">
-  <script src="theme.js?v=20261207f"></script>
+  <link rel="stylesheet" href="tokens.css?v=20261217a" />
+  <link rel="stylesheet" href="theme.css?v=20261217a" />
+  <link rel="stylesheet" href="styles.css?v=20261217a">
+  <link rel="stylesheet" href="r4-lists.css?v=20261217a">
+  <script src="theme.js?v=20261217a"></script>
 </head>
 <body>
   <header class="mobile-header">
@@ -96,7 +96,7 @@
     </main>
   </div>
 
-  <script src="rbac.js?v=20261207f"></script>
+  <script src="rbac.js?v=20261217a"></script>
   <script>
     /* ------------------------------------------------------------------------
        Dashboard — tablero del motor de prospección. Reemplaza los KPIs comerciales por rol del
@@ -219,15 +219,15 @@
     // Tabla de registros: una fila por grupo (trigger o país) y una de total con vacantes distintas.
     function recordsTable(groups, allVacs, firstHeader) {
       const head = '<thead>' +
-        '<tr class="r4-group"><th></th><th colspan="6">Vacancies, by their state today</th><th colspan="3">Their companies</th></tr>' +
-        '<tr><th>' + esc(firstHeader) + '</th><th>Total</th><th title="Not analyzed yet">Detected</th><th title="Analyzed without a verdict">Analyzed</th>' +
-        '<th>Viable</th><th>Discarded</th><th title="Not seen again in 30 days">Closed</th>' +
+        '<tr class="r4-group"><th></th><th colspan="4">Vacancies, by their state today</th><th colspan="3">Their companies</th></tr>' +
+        '<tr><th>' + esc(firstHeader) + '</th><th>Total</th><th title="Not analyzed yet">Detected</th>' +
+        '<th>Viable</th><th>Discarded</th>' +
         '<th>Companies</th><th>Qualified</th><th>Decision makers</th></tr></thead>';
       const row = function (name, note, c, reachCo, reachDm, why) {
         return '<tr><td><span class="r4-rowname">' + esc(name) + '</span>' + (note ? '<span class="r4-rownote">' + esc(note) + '</span>' : '') + '</td>' +
-          '<td>' + num(c.total) + '</td><td>' + num(c.detected) + '</td><td>' + num(c.analyzed) + '</td>' +
+          '<td>' + num(c.total) + '</td><td>' + num(c.detected) + '</td>' +
           '<td>' + num(c.viable) + '<span class="r4-pct">' + pct(c.viable, c.total) + '</span></td>' +
-          '<td>' + num(c.discarded) + '</td><td>' + num(c.closed) + '</td>' +
+          '<td>' + num(c.discarded) + '</td>' +
           '<td>' + num(c.companies) + '</td>' +
           cell(c.qualified, reachCo, why) + cell(c.dms, reachDm, why) + '</tr>';
       };

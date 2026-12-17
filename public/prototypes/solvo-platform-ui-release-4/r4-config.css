@@ -115,6 +115,14 @@
 .r4-fact dt { font-size: var(--text-xs); color: var(--text-muted); }
 .r4-fact dd { margin: 2px 0 0; font-size: var(--text-sm); color: var(--text-primary); }
 .st-row.is-off .r4-fact dd { color: var(--text-secondary); }
+.r4-fact.is-wide { grid-column: 1 / -1; }
+.r4-trggroup + .r4-trggroup { margin-top: var(--space-6); }
+.r4-trggrouphead { margin-bottom: var(--space-3); }
+.r4-trggrouptitle { margin: 0; font-family: var(--font-heading); font-size: var(--text-base); font-weight: var(--font-semibold); color: var(--text-strong); display: flex; align-items: center; gap: var(--space-2); }
+.r4-trggrouphead .st-hint { margin-top: var(--space-1); }
+.r4-lastlist { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
+.r4-lastrow { display: inline-flex; align-items: center; gap: var(--space-1); }
+.r4-lastcc { font-size: var(--text-xs); font-weight: var(--font-semibold); color: var(--text-secondary); min-width: 22px; }
 
 /* ---- Editor de trigger ----------------------------------------------------- */
 .r4-back { margin-bottom: var(--space-3); padding: 0; border: 0; background: none; color: var(--text-selected); font-family: var(--font-body); font-size: var(--text-sm); cursor: pointer; }
@@ -199,6 +207,10 @@
 .r4-country input { margin-top: 3px; }
 .r4-country-name { font-size: var(--text-sm); font-weight: var(--font-semibold); color: var(--text-strong); }
 .r4-country-meta { display: block; font-size: var(--text-xs); color: var(--text-muted); margin-top: 2px; }
+.r4-country-warn { display: block; font-size: var(--text-xs); color: var(--status-warning-fg); margin-top: var(--space-1); }
+.r4-svcbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-3); }
+.r4-scope { margin: var(--space-2) 0 0; padding-left: var(--space-5); font-size: var(--text-sm); color: var(--text-primary); }
+.r4-scope li { margin-top: 2px; }
 
 /* Etapas de servicios */
 .r4-stage {

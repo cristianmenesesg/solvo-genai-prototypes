@@ -4,11 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Open Position - Solvo Platform</title>
-  <link rel="stylesheet" href="tokens.css?v=20261207f" />
-  <link rel="stylesheet" href="theme.css?v=20261207f" />
-  <link rel="stylesheet" href="styles.css?v=20261207f">
-  <link rel="stylesheet" href="r4-lists.css?v=20261207f">
-  <script src="theme.js?v=20261207f"></script>
+  <link rel="stylesheet" href="tokens.css?v=20261217a" />
+  <link rel="stylesheet" href="theme.css?v=20261217a" />
+  <link rel="stylesheet" href="styles.css?v=20261217a">
+  <link rel="stylesheet" href="r4-lists.css?v=20261217a">
+  <script src="theme.js?v=20261217a"></script>
 </head>
 <body>
   <header class="mobile-header">
@@ -202,7 +202,7 @@
   <!-- Toast Container -->
   <div class="toast-container" id="toastContainer"></div>
 
-  <script src="rbac.js?v=20261207f"></script>
+  <script src="rbac.js?v=20261217a"></script>
   <script>
     /* ------------------------------------------------------------------------
        Open Position — detalle de una vacante (?id=).
@@ -806,7 +806,7 @@
         const from = vacancy.entityState;
         const to = viable ? 'viable' : 'discarded';
         vacancy.remoteViable = viable;
-        if (from !== to && from !== 'closed') {
+        if (from !== to) {
           vacancy.entityState = to;
           ENTITY_HISTORY.push({ entity: 'vacancy', entityId: vacancy.id, from: from, to: to, serviceId: null, triggerId: null,
             at: new Date().toISOString(), note: 'Changed by hand in the platform.', by: user.name });

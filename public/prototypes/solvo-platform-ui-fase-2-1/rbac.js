@@ -4288,7 +4288,7 @@ const ENGINE_SERVICES_SEED = [
 // Settings escribe aquí; borrar las claves r4* devuelve el prototipo al seed.
 // Versión del seed: al cambiarla, la configuración guardada en el navegador se
 // descarta y se vuelve al seed, para que nadie quede viendo una configuración vieja.
-const R4_SEED_VERSION = '12';
+const R4_SEED_VERSION = '14';
 (function resetStaleConfig() {
   try {
     if (localStorage.getItem('r4SeedVersion') !== R4_SEED_VERSION) {
@@ -4581,12 +4581,11 @@ const OUTREACH_SCHEDULES = engineLoad('r4Outreach', OUTREACH_SCHEDULES_SEED);
 
 /* ---- 20.9 Estado de las entidades ----------------------------------------- */
 // Un estado único por entidad, con el historial de los triggers que la trajeron.
+// Los estados que escribe el motor: el análisis pasa la vacante de detected a viable o discarded.
 const VACANCY_STATES = {
   detected: { label: 'Detected', tone: 'neutral' },
-  analyzed: { label: 'Analyzed', tone: 'info' },
   viable: { label: 'Viable', tone: 'success' },
-  discarded: { label: 'Discarded', tone: 'danger' },
-  closed: { label: 'Closed', tone: 'neutral' }
+  discarded: { label: 'Discarded', tone: 'danger' }
 };
 const COMPANY_STATES = {
   detected: { label: 'Detected', tone: 'neutral', note: 'Not enriched yet.' },
@@ -4657,9 +4656,8 @@ const PORTAL_SERVICE = { indeed: 'svc-indeed', linkedin: 'svc-linkedin', computr
     // Las de Clientes actuales llegan por los servicios de vacantes por empresa.
     if (v.triggerIds[0] === 'trg-current-clients') v.sources.forEach(function (x) { if (x.serviceId === 'svc-indeed' || x.serviceId === 'svc-linkedin') x.serviceId += '-company'; });
     v.originServiceId = v.sourcePortal === 'manual' ? null : v.sources[0].serviceId;
-    if (v.status === 'lost') v.entityState = 'closed';
-    else if (v.remoteViable === false) v.entityState = 'discarded';
-    else if (v.aiConfidence === null || v.aiConfidence === undefined) v.entityState = 'analyzed';
+    if (v.remoteViable === false) v.entityState = 'discarded';
+    else if (v.aiConfidence === null || v.aiConfidence === undefined) v.entityState = 'detected';
     else v.entityState = 'viable';
   });
   // El trigger de la empresa es la unión de los de sus vacantes.
@@ -4704,11 +4702,8 @@ const ENTITY_HISTORY = [];
     push('vacancy', v.id, null, 'detected', s0.serviceId, s0.triggerId, s0.at);
     if (v.entityState === 'detected') return;
     const t1 = plus(s0.at, 12);
-    if (v.entityState === 'analyzed') { push('vacancy', v.id, 'detected', 'analyzed', 'svc-ai', s0.triggerId, t1, 'Analyzed before the remote-viability verdict existed.'); return; }
-    push('vacancy', v.id, 'detected', 'analyzed', 'svc-ai', s0.triggerId, t1);
-    const verdict = v.entityState === 'closed' ? (v.remoteViable === false ? 'discarded' : 'viable') : v.entityState;
-    push('vacancy', v.id, 'analyzed', verdict, 'svc-ai', s0.triggerId, plus(t1, 1), (v.aiReasons || [])[0] || null);
-    if (v.entityState === 'closed') push('vacancy', v.id, verdict, 'closed', s0.serviceId, s0.triggerId, plus(s0.at, 60 * 24 * 30), 'Not seen again in 30 days.');
+    const verdict = v.entityState;
+    push('vacancy', v.id, 'detected', verdict, 'svc-ai', s0.triggerId, t1, (v.aiReasons || [])[0] || null);
   });
   MOCK_COMPANIES.forEach(function (c) {
     const first = MOCK_VACANCIES.filter(function (v) { return v.companyId === c.id; }).sort(function (a, b) { return parseStamp(a.sources[0].at) - parseStamp(b.sources[0].at); })[0];
@@ -5128,13 +5123,76 @@ function locationItems(countries) {
     GEO_DIVISIONS.filter(function (d) { return d.country === c.code; })
       .sort(function (a, b) { return a.name.localeCompare(b.name); })
       .forEach(function (d) {
-        out.push({ value: 'div:' + d.code, label: d.name, note: c.divisionLabel + ' · ' + c.code });
+        out.push({ value: 'div:' + d.code, label: d.name, note: c.divisionLabel + ' · ' + c.code, country: c.code, inCountry: c.divisionLabel });
         GEO_CITIES.filter(function (x) { return x.division === d.code; })
           .sort(function (a, b) { return a.name.localeCompare(b.name); })
-          .forEach(function (x) { out.push({ value: 'city:' + x.id, label: x.name, note: d.name + ' · ' + c.code }); });
+          .forEach(function (x) { out.push({ value: 'city:' + x.id, label: x.name, note: d.name + ' · ' + c.code, country: c.code, inCountry: d.name }); });
       });
   });
   return out;
+}
+// Locations en acordeón por país (Filters de Open Positions): cada país elegido es un
+// desplegable con sus estados, provincias y ciudades, de a 20 por página. El buscador mira
+// todos los países y abre los que tienen coincidencias. Marcar o desmarcar suma o quita de
+// a una, así lo elegido en otra página o en otro país se conserva.
+const LOC_PAGE_SIZE = 20;
+const locAccState = { open: {}, page: {} };
+function locAccEsc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (ch) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]; }); }
+function renderLocAccordion(mount, items, selected, onChange, query) {
+  const q = foldText(query);
+  const order = [], byCountry = {};
+  items.forEach(function (o) {
+    if (!byCountry[o.country]) { byCountry[o.country] = []; order.push(o.country); }
+    byCountry[o.country].push(o);
+  });
+  if (!items.length) { mount.innerHTML = '<p class="op-options-empty">The selected countries have no locations.</p>'; return; }
+  const draw = function () { renderLocAccordion(mount, items, selected, onChange, query); };
+  let html = '';
+  order.forEach(function (cc, i) {
+    const all = byCountry[cc];
+    const list = q ? all.filter(function (o) { return foldText(o.label + ' ' + o.inCountry).indexOf(q) !== -1; }) : all;
+    if (q && !list.length) return;
+    if (locAccState.open[cc] === undefined) locAccState.open[cc] = i === 0;
+    const open = q ? true : locAccState.open[cc];
+    const pages = Math.max(1, Math.ceil(list.length / LOC_PAGE_SIZE));
+    const page = Math.min(locAccState.page[cc] || 1, pages);
+    const picked = all.filter(function (o) { return selected.indexOf(o.value) !== -1; }).length;
+    html += '<div class="op-acc' + (open ? ' is-open' : '') + '">' +
+      '<button type="button" class="op-acc-head" data-cc="' + cc + '" aria-expanded="' + open + '">' +
+        '<svg class="op-acc-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>' +
+        '<span class="op-acc-name">' + locAccEsc(countryName(cc)) + '</span>' +
+        '<span class="op-acc-count">' + (picked ? picked + ' selected · ' : '') + list.length + '</span>' +
+      '</button>';
+    if (open) {
+      html += '<div class="op-options one-col">' + list.slice((page - 1) * LOC_PAGE_SIZE, page * LOC_PAGE_SIZE).map(function (o) {
+        const on = selected.indexOf(o.value) !== -1;
+        return '<label class="op-option' + (on ? ' is-checked' : '') + '"><input type="checkbox" value="' + locAccEsc(o.value) + '"' + (on ? ' checked' : '') + '>' +
+          '<span>' + locAccEsc(o.label) + '</span><span class="op-option-note">' + locAccEsc(o.inCountry) + '</span></label>';
+      }).join('') + '</div>';
+      if (pages > 1) {
+        const from = (page - 1) * LOC_PAGE_SIZE + 1, to = Math.min(page * LOC_PAGE_SIZE, list.length);
+        html += '<div class="op-acc-pager">' +
+          '<button type="button" class="op-actionbtn" data-cc="' + cc + '" data-page="' + (page - 1) + '"' + (page === 1 ? ' disabled' : '') + '>Previous</button>' +
+          '<span>' + from + '–' + to + ' of ' + list.length + '</span>' +
+          '<button type="button" class="op-actionbtn" data-cc="' + cc + '" data-page="' + (page + 1) + '"' + (page === pages ? ' disabled' : '') + '>Next</button></div>';
+      }
+    }
+    html += '</div>';
+  });
+  mount.innerHTML = html || '<p class="op-options-empty">Nothing matches that.</p>';
+  mount.querySelectorAll('.op-acc-head').forEach(function (b) {
+    b.onclick = function () { if (q) return; locAccState.open[b.dataset.cc] = !locAccState.open[b.dataset.cc]; draw(); };
+  });
+  mount.querySelectorAll('.op-acc-pager button').forEach(function (b) {
+    b.onclick = function () { locAccState.page[b.dataset.cc] = Number(b.dataset.page); draw(); };
+  });
+  mount.querySelectorAll('input[type="checkbox"]').forEach(function (input) {
+    input.onchange = function () {
+      const next = selected.filter(function (x) { return x !== input.value; });
+      if (input.checked) next.push(input.value);
+      onChange(next);
+    };
+  });
 }
 const SALARY_PERIODS = { hour: 'hour', month: 'month', year: 'year' };
 function moneyShort(n, currency) {
