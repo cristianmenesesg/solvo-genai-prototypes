@@ -1146,7 +1146,7 @@ function openAssignmentPopup(options) {
     inheritedComercialIds = [], // from parent company
     inheritedSdrId = null,
     showInheritance = false,
-    // Ficha de empresa: el Administrator puede quitar coordinadores, nunca el último (HUSPL-2.10).
+    // Ficha de empresa: el Administrator agrega y quita coordinadores, nunca el último (HUSPL-2.10).
     canRemoveCoordinators = false,
     onSave = () => {}
   } = options;
@@ -1160,6 +1160,7 @@ function openAssignmentPopup(options) {
   const currentSdr = currentSdrId ? getMemberById(currentSdrId) : null;
   const user = getCurrentUser();
   const joinsOnSave = user && (user.role === 'coordinador' || user.role === 'supervisor');
+  const adminRemoves = canRemoveCoordinators && user && user.role === 'administrador';
 
   const overlay = document.createElement('div');
   overlay.className = 'assign-popup-overlay';
@@ -1199,6 +1200,7 @@ function openAssignmentPopup(options) {
         <div class="assign-popup-row">
           <div class="assign-popup-label">Coordinators / Supervisors</div>
           <div class="assign-popup-chips" id="popup-coordinator-chips"></div>
+          ${adminRemoves ? '<div class="assign-popup-field"><div id="popup-coordinator-search" style="flex:1; position:relative;"></div></div>' : ''}
           <div class="assign-popup-note" id="popup-coordinator-note" style="display:none;"></div>
         </div>
       </div>
@@ -1293,9 +1295,8 @@ function openAssignmentPopup(options) {
     removedNote('popup-comercial-note', currentComercialIds, selectedComercialIds);
     checkChanges();
   }
-  // Los coordinadores no se eligen ni se quitan: el Coordinator o Supervisor que guarda se suma
-  // a los que ya están; si guarda el Administrator, quedan como estaban (HUSPL-2.9).
-  const adminRemoves = canRemoveCoordinators && user && user.role === 'administrador';
+  // El Coordinator o Supervisor que guarda se suma a los que ya están (HUSPL-2.9). En la ficha de
+  // empresa, el Administrator agrega y quita coordinadores (HUSPL-2.10).
   function refreshCoordinators() {
     const removable = adminRemoves && selectedCoordinatorIds.length > 1;
     renderChips('popup-coordinator-chips', selectedCoordinatorIds, removable ? askRemoveCoordinator : null);
@@ -1304,9 +1305,13 @@ function openAssignmentPopup(options) {
       note.textContent = 'You will be added when you save';
       note.style.display = 'block';
     } else if (adminRemoves) {
-      const gone = currentCoordinatorIds.filter(id => selectedCoordinatorIds.indexOf(id) === -1).map(id => (getMemberById(id) || {}).name).filter(Boolean);
-      note.textContent = gone.length ? gone.join(', ') + ' will be removed from this company and from its inherited positions'
-        : (selectedCoordinatorIds.length === 1 ? 'The last coordinator cannot be removed' : '');
+      const nameOf = id => (getMemberById(id) || {}).name;
+      const gone = currentCoordinatorIds.filter(id => selectedCoordinatorIds.indexOf(id) === -1).map(nameOf).filter(Boolean);
+      const added = selectedCoordinatorIds.filter(id => currentCoordinatorIds.indexOf(id) === -1).map(nameOf).filter(Boolean);
+      const parts = [];
+      if (added.length) parts.push(added.join(', ') + ' will be added to this company and to its inherited positions');
+      if (gone.length) parts.push(gone.join(', ') + ' will be removed from this company and from its inherited positions');
+      note.textContent = parts.length ? parts.join('. ') : (selectedCoordinatorIds.length === 1 ? 'The last coordinator cannot be removed' : '');
       note.style.display = note.textContent ? 'block' : 'none';
     }
     checkChanges();
@@ -1326,6 +1331,13 @@ function openAssignmentPopup(options) {
   renderSearchbox('popup-comercial-search', () => comerciales.filter(m => selectedComercialIds.indexOf(m.id) === -1), null, (id) => {
     selectedComercialIds = selectedComercialIds.concat([id]); refreshComercial();
   }, true);
+
+  // Solo coordinadores y supervisores activos.
+  if (adminRemoves) {
+    renderSearchbox('popup-coordinator-search', () => TEAM_MEMBERS.filter(m => m.isActive && (m.roleKey === 'coordinador' || m.roleKey === 'supervisor') && selectedCoordinatorIds.indexOf(m.id) === -1), null, (id) => {
+      selectedCoordinatorIds = selectedCoordinatorIds.concat([id]); refreshCoordinators();
+    }, true);
+  }
 
   renderSearchbox('popup-sdr-search', () => sdrs, currentSdrId, (id) => {
     selectedSdrId = id;
@@ -4282,27 +4294,26 @@ const ENGINE_STAGES = [
 ];
 const HIRING_COUNTRIES = ['CO', 'MX', 'AR', 'PE', 'PH'];
 // logo: el del proveedor; board y boardLogo: el portal de empleo que consulta, si es otro.
+// status: activo, planeado, en evaluación (su POC) o inactivo.
 // countries: países donde el servicio está habilitado. Un trigger solo ofrece, en cada
 // país, los servicios habilitados en él. Los de una POC pendiente aparecen con los países
 // que prueba su POC.
 const ALL_ENGINE_COUNTRIES = ['US', 'ES', 'CO', 'MX', 'AR', 'PE', 'PH'];
 const ENGINE_SERVICES_SEED = [
-  { id: 'svc-indeed', logo: 'oxylabs.png', board: 'Indeed', boardLogo: 'indeed.png', stage: 'vacancies', input: 'terms', name: 'Indeed', provider: 'Oxylabs', unit: 'requests', unitCostUsd: 0.0022, countries: ['US', 'ES', 'CO', 'MX', 'AR', 'PE', 'PH'] },
-  { id: 'svc-glassdoor', logo: 'apify.png', board: 'Glassdoor', boardLogo: 'glassdoor.svg', stage: 'vacancies', input: 'terms', name: 'Glassdoor', provider: 'Apify', unit: 'results', unitCostUsd: 0.001, countries: ['US'] },
-  { id: 'svc-tecnoempleo', logo: 'firecrawl.png', board: 'Tecnoempleo', boardLogo: 'tecnoempleo.png', stage: 'vacancies', input: 'terms', name: 'Tecnoempleo', provider: 'Firecrawl', unit: 'credits', unitCostUsd: 0.00083, countries: ['ES'] },
-  { id: 'svc-linkedin', logo: 'apify.png', board: 'LinkedIn', boardLogo: 'linkedin.png', stage: 'vacancies', input: 'terms', name: 'LinkedIn', provider: 'Apify', unit: 'results', unitCostUsd: 0.001, countries: ['US', 'ES'] },
-  { id: 'svc-computrabajo', logo: 'firecrawl.png', board: 'Computrabajo', boardLogo: 'computrabajo.png', stage: 'vacancies', input: 'terms', name: 'Computrabajo', provider: 'Firecrawl', unit: 'credits', unitCostUsd: 0.00083, countries: ['CO', 'MX', 'AR', 'PE'] },
-  { id: 'svc-theirstack', logo: 'theirstack.png', stage: 'vacancies', input: 'terms', name: 'TheirStack', provider: 'TheirStack', unit: 'credits', unitCostUsd: 0.0059, countries: ['US', 'ES'] },
-  { id: 'svc-indeed-company', logo: 'oxylabs.png', board: 'Indeed', boardLogo: 'indeed.png', stage: 'vacancies', input: 'companies', name: 'Indeed by company', provider: 'Oxylabs', unit: 'requests', unitCostUsd: 0.0022, countries: ['US', 'ES'] },
-  { id: 'svc-linkedin-company', logo: 'apify.png', board: 'LinkedIn', boardLogo: 'linkedin.png', stage: 'vacancies', input: 'companies', name: 'LinkedIn by company', provider: 'Apify', unit: 'results', unitCostUsd: 0.001, countries: ['US', 'ES'] },
+  { id: 'svc-indeed', status: 'active', logo: 'oxylabs.png', board: 'Indeed', boardLogo: 'indeed.png', stage: 'vacancies', input: 'terms', name: 'Indeed', provider: 'Oxylabs', unit: 'requests', unitCostUsd: 0.0022, countries: ['US', 'ES', 'CO', 'MX', 'AR', 'PE', 'PH'] },
+  { id: 'svc-glassdoor', status: 'evaluation', logo: 'apify.png', board: 'Glassdoor', boardLogo: 'glassdoor.svg', stage: 'vacancies', input: 'terms', name: 'Glassdoor', provider: 'Apify', unit: 'results', unitCostUsd: 0.001, countries: ['US'] },
+  { id: 'svc-linkedin', status: 'evaluation', logo: 'apify.png', board: 'LinkedIn', boardLogo: 'linkedin.png', stage: 'vacancies', input: 'terms', name: 'LinkedIn', provider: 'Apify', unit: 'results', unitCostUsd: 0.001, countries: ['US', 'ES'] },
+  { id: 'svc-theirstack', status: 'planned', logo: 'theirstack.png', stage: 'vacancies', input: 'terms', name: 'TheirStack', provider: 'TheirStack', unit: 'credits', unitCostUsd: 0.0059, countries: ['US', 'ES'] },
+  { id: 'svc-indeed-company', status: 'active', logo: 'oxylabs.png', board: 'Indeed', boardLogo: 'indeed.png', stage: 'vacancies', input: 'companies', name: 'Indeed by company', provider: 'Oxylabs', unit: 'requests', unitCostUsd: 0.0022, countries: ['US', 'ES'] },
+  { id: 'svc-linkedin-company', status: 'evaluation', logo: 'apify.png', board: 'LinkedIn', boardLogo: 'linkedin.png', stage: 'vacancies', input: 'companies', name: 'LinkedIn by company', provider: 'Apify', unit: 'results', unitCostUsd: 0.001, countries: ['US', 'ES'] },
   // Un solo servicio de IA para todos los análisis: cada registro usa el prompt de su país y de su uso.
-  { id: 'svc-ai', logo: 'openai.png', stage: 'ai', name: 'AI service', provider: 'OpenAI', unit: 'tokens', unitCostUsd: 0.0000006, countries: ALL_ENGINE_COUNTRIES },
-  { id: 'svc-apollo-company', logo: 'apollo.png', stage: 'enrichment', name: 'Apollo', provider: 'Apollo', unit: 'credits', unitCostUsd: 0.0, countries: ['US', 'ES'] },
-  { id: 'svc-brightdata', logo: 'brightdata.png', stage: 'enrichment', name: 'Bright Data', provider: 'Bright Data', unit: 'records', unitCostUsd: 0.0015, countries: ALL_ENGINE_COUNTRIES },
-  { id: 'svc-apollo-people', logo: 'apollo.png', stage: 'decision_makers', name: 'Apollo', provider: 'Apollo', unit: 'credits', unitCostUsd: 0.0, countries: ['US', 'ES'] },
-  { id: 'svc-apollo-email', logo: 'apollo.png', stage: 'email', name: 'Apollo', provider: 'Apollo', unit: 'credits', unitCostUsd: 0.0, countries: ['US', 'ES'] },
-  { id: 'svc-apollo-phone', logo: 'apollo.png', stage: 'phone', name: 'Apollo and its cascade', provider: 'Apollo', unit: 'credits', unitCostUsd: 0.0, countries: ['US', 'ES'] },
-  { id: 'svc-outreach-us', logo: 'brevo.png', stage: 'outreach', name: 'Cold email · United States', provider: 'Brevo', unit: 'emails', unitCostUsd: 0.0, countries: ['US'] }
+  { id: 'svc-ai', status: 'active', logo: 'openai.png', stage: 'ai', name: 'AI service', provider: 'OpenAI', unit: 'tokens', unitCostUsd: 0.0000006, countries: ALL_ENGINE_COUNTRIES },
+  { id: 'svc-apollo-company', status: 'active', logo: 'apollo.png', stage: 'enrichment', name: 'Apollo', provider: 'Apollo', unit: 'credits', unitCostUsd: 0.0, countries: ['US', 'ES'] },
+  { id: 'svc-brightdata', status: 'active', logo: 'brightdata.png', stage: 'enrichment', name: 'Bright Data', provider: 'Bright Data', unit: 'records', unitCostUsd: 0.0015, countries: ALL_ENGINE_COUNTRIES },
+  { id: 'svc-apollo-people', status: 'active', logo: 'apollo.png', stage: 'decision_makers', name: 'Apollo', provider: 'Apollo', unit: 'credits', unitCostUsd: 0.0, countries: ['US', 'ES'] },
+  { id: 'svc-apollo-email', status: 'active', logo: 'apollo.png', stage: 'email', name: 'Apollo', provider: 'Apollo', unit: 'credits', unitCostUsd: 0.0, countries: ['US', 'ES'] },
+  { id: 'svc-apollo-phone', status: 'active', logo: 'apollo.png', stage: 'phone', name: 'Apollo and its cascade', provider: 'Apollo', unit: 'credits', unitCostUsd: 0.0, countries: ['US', 'ES'] },
+  { id: 'svc-outreach-us', status: 'inactive', logo: 'brevo.png', stage: 'outreach', name: 'Cold email · United States', provider: 'Brevo', unit: 'emails', unitCostUsd: 0.0, countries: ['US'] }
 ];
 
 /* ---- Estado editable de la configuración ---------------------------------- */
@@ -4566,8 +4577,8 @@ const OUTREACH_SCHEDULES = engineLoad('r4Outreach', OUTREACH_SCHEDULES_SEED);
   // España: llegan por Clientes nuevos y pasan por todas las etapas.
   company({ id: 'comp-101', name: 'Grupo Lumen Servicios', industry: 'Servicios profesionales', industryCode: 'professional_services', location: 'Madrid, Madrid', countryCode: 'ES', divisionCode: 'ES-M', city: 'Madrid', website: 'https://lumenservicios.es', phone: '+34 910 555 210', sizeEmployees: 240, revenueUsd: '38000000', yearFounded: '2006', icpScore: 71, leadSignals: ['multiple_openings', 'repeated_posting'], qualifiedAt: daysAgoStr(1), researchedAt: daysAgoStr(1), lastResearchAt: daysAgoStr(1), isResearched: true, contactsSearchedAt: daysAgoStr(1), isExcluded: false, exclusionReason: null, leadSummary: 'Madrid back-office services firm for insurers and utilities. Hires payroll and accounting staff every quarter and runs its own customer care desk.', valueProposition: 'Outsourced administrative, payroll and customer-care operations for mid-size insurers and utilities in Spain.', strengthsDifferentiators: 'Long contracts with regional insurers; bilingual Spanish–English desk.', remoteViable: true, comercialId: 'uuid-staff-002', sdrId: 'uuid-staff-006', createdAt: daysAgoStr(2), contactsCount: 0 });
   company({ id: 'comp-102', name: 'Nexa Logística', industry: 'Logística', industryCode: 'logistics_transportation', location: 'Barcelona, Barcelona', countryCode: 'ES', divisionCode: 'ES-B', city: 'Barcelona', website: 'https://nexalogistica.com', phone: '+34 932 555 118', sizeEmployees: 95, revenueUsd: null, yearFounded: '2014', icpScore: null, leadSignals: [], qualifiedAt: null, researchedAt: daysAgoStr(0), lastResearchAt: daysAgoStr(0), isResearched: true, contactsSearchedAt: null, isExcluded: false, exclusionReason: null, industryMissing: false, leadSummary: null, remoteViable: true, comercialId: null, sdrId: null, createdAt: daysAgoStr(0), contactsCount: 0 });
-  // Países de contratación: la empresa se guarda siempre (también la confidencial de
-  // Computrabajo), se enriquece y se analiza. Andes ya pasó por Bright Data; las demás
+  // Países de contratación: la empresa se guarda siempre (también la confidencial), se
+  // enriquece y se analiza. Andes ya pasó por Bright Data; las demás
   // llegaron en las últimas horas y siguen detectadas.
   company({ id: 'comp-201', name: 'Andes Contact Center', industry: 'BPO', industryCode: 'professional_services', location: 'Bogotá, Bogotá, D.C.', countryCode: 'CO', divisionCode: 'CO-DC', city: 'Bogotá', website: 'https://andescontact.co', sizeEmployees: 420, icpScore: null, leadSignals: [], isResearched: true, researchedAt: daysAgoStr(0), isExcluded: false, remoteViable: true, comercialId: null, sdrId: null, createdAt: daysAgoStr(1), contactsCount: 0 });
   company({ id: 'comp-202', name: 'Pacífica BPO', industry: '', industryCode: null, location: 'Makati, National Capital Region', countryCode: 'PH', divisionCode: 'PH-00', city: null, website: null, sizeEmployees: null, icpScore: null, leadSignals: [], isResearched: false, researchedAt: null, isExcluded: false, remoteViable: true, comercialId: null, sdrId: null, createdAt: daysAgoStr(2), contactsCount: 0 });
@@ -4595,12 +4606,12 @@ const OUTREACH_SCHEDULES = engineLoad('r4Outreach', OUTREACH_SCHEDULES_SEED);
   vacancy({ id: 'vac-101', title: 'Técnico de nóminas', companyId: 'comp-101', positionId: 'pos-09', searchText: 'técnico de nóminas', sourcePortal: 'indeed', countryCode: 'ES', divisionCode: 'ES-M', cityId: 'es-madrid', location: 'Madrid', workModality: 'hybrid', jobUrl: 'https://es.indeed.com/viewjob?jk=4c1e90ab77d2f310', remoteViable: true, aiConfidence: 0.88, aiReasons: ['Payroll runs on A3Nom and the posting allows two remote days; nothing requires a fixed presence.'], salaryPublished: { min: 26000, max: 30000, currency: 'EUR', period: 'year' }, salaryMinUsd: 28080, salaryMaxUsd: 32400, languages: ['Spanish', 'English'], seniorityLevel: 'mid', department: 'Human Resources', skills: 'Payroll, A3Nom, Social security', description: 'Gestión de nóminas, seguros sociales y finiquitos para una plantilla de 240 personas.', triggerIds: ['trg-new-clients'], comercialId: 'uuid-staff-002', comercialType: 'inherited', sdrId: 'uuid-staff-006', sdrType: 'inherited', hoursAgo: 30 });
   vacancy({ id: 'vac-102', title: 'Administrativo contable', companyId: 'comp-101', positionId: 'pos-01', searchText: 'administrativo contable', sourcePortal: 'indeed', countryCode: 'ES', divisionCode: 'ES-M', cityId: 'es-madrid', location: 'Madrid', workModality: 'onsite', jobUrl: 'https://es.indeed.com/viewjob?jk=9b2d01fe34a7c615', remoteViable: true, aiConfidence: 0.81, aiReasons: ['Ledger and invoicing work in SAP Business One; the office presence is a preference, not a requirement.'], salaryPublished: { min: 1800, max: 2100, currency: 'EUR', period: 'month' }, salaryMinUsd: 23328, salaryMaxUsd: 27216, languages: ['Spanish'], seniorityLevel: 'entry', department: 'Finance', skills: 'SAP Business One, Invoicing, Reconciliation', description: 'Registro contable, conciliaciones bancarias y facturación de clientes.', triggerIds: ['trg-new-clients'], comercialId: 'uuid-staff-002', comercialType: 'inherited', sdrId: 'uuid-staff-006', sdrType: 'inherited', hoursAgo: 28 });
   vacancy({ id: 'vac-103', title: 'Técnico de tráfico', companyId: 'comp-102', positionId: 'pos-15', searchText: 'técnico de tráfico', sourcePortal: 'indeed', countryCode: 'ES', divisionCode: 'ES-B', cityId: 'es-barcelona', location: 'Barcelona', workModality: 'onsite', jobUrl: 'https://es.indeed.com/viewjob?jk=51aa9c3e0f8b2d47', remoteViable: true, aiConfidence: 0.74, aiReasons: ['Route planning and carrier coordination run on a TMS; the role does not handle goods.'], salaryPublished: null, salaryMinUsd: null, salaryMaxUsd: null, languages: ['Spanish', 'Catalan'], seniorityLevel: 'mid', department: 'Operations', skills: 'TMS, Route planning', description: 'Planificación de rutas y coordinación con transportistas nacionales.', triggerIds: ['trg-new-clients'], hoursAgo: 6 });
-  vacancy({ id: 'vac-201', title: 'Asesor de servicio al cliente bilingüe', companyId: 'comp-201', positionId: 'pos-04', searchText: 'asesor de servicio al cliente', sourcePortal: 'computrabajo', countryCode: 'CO', divisionCode: 'CO-DC', cityId: 'co-bogota', location: 'Bogotá', workModality: 'onsite', jobUrl: 'https://co.computrabajo.com/ofertas-de-trabajo/oferta-de-trabajo-de-asesor-bilingue-3F1A9C', remoteViable: true, aiConfidence: 0.9, aiReasons: ['Inbound English support for a US client over voice and chat.'], salaryPublished: { min: 3200000, max: 3800000, currency: 'COP', period: 'month' }, salaryMinUsd: 9600, salaryMaxUsd: 11400, languages: ['Spanish', 'English'], seniorityLevel: 'entry', department: 'Customer Service', skills: 'English C1, CRM, Chat support', description: 'Atención de clientes de EE. UU. por voz y chat en inglés.', triggerIds: ['trg-hiring-countries'], hoursAgo: 9 });
+  vacancy({ id: 'vac-201', title: 'Asesor de servicio al cliente bilingüe', companyId: 'comp-201', positionId: 'pos-04', searchText: 'asesor de servicio al cliente', sourcePortal: 'indeed', countryCode: 'CO', divisionCode: 'CO-DC', cityId: 'co-bogota', location: 'Bogotá', workModality: 'onsite', jobUrl: 'https://co.indeed.com/viewjob?jk=3f1a9c27e8b4d051', remoteViable: true, aiConfidence: 0.9, aiReasons: ['Inbound English support for a US client over voice and chat.'], salaryPublished: { min: 3200000, max: 3800000, currency: 'COP', period: 'month' }, salaryMinUsd: 9600, salaryMaxUsd: 11400, languages: ['Spanish', 'English'], seniorityLevel: 'entry', department: 'Customer Service', skills: 'English C1, CRM, Chat support', description: 'Atención de clientes de EE. UU. por voz y chat en inglés.', triggerIds: ['trg-hiring-countries'], hoursAgo: 9 });
   vacancy({ id: 'vac-202', title: 'Customer Service Representative', companyId: 'comp-202', positionId: 'pos-04', searchText: 'customer service representative', sourcePortal: 'indeed', countryCode: 'PH', divisionCode: 'PH-00', cityId: 'ph-makati', location: 'Makati', workModality: 'onsite', jobUrl: 'https://ph.indeed.com/viewjob?jk=0e7b5c11d9a4f862', remoteViable: true, aiConfidence: 0.93, aiReasons: ['Voice support for a US healthcare account; fully systems-based.'], salaryPublished: { min: 25000, max: 30000, currency: 'PHP', period: 'month' }, salaryMinUsd: 5200, salaryMaxUsd: 6240, languages: ['English'], seniorityLevel: 'entry', department: 'Customer Service', skills: 'Voice support, Healthcare accounts', description: 'Handle inbound calls for a US healthcare provider.', triggerIds: ['trg-hiring-countries'], hoursAgo: 40 });
-  vacancy({ id: 'vac-203', title: 'Analista contable', companyId: 'comp-203', positionId: 'pos-01', searchText: 'analista contable', sourcePortal: 'computrabajo', countryCode: 'MX', divisionCode: 'MX-CMX', cityId: 'mx-cdmx', location: 'Ciudad de México', workModality: 'hybrid', jobUrl: 'https://mx.computrabajo.com/ofertas-de-trabajo/oferta-de-trabajo-de-analista-contable-8B21D0', remoteViable: true, aiConfidence: 0.85, aiReasons: ['Month-end close and reconciliations on CONTPAQi; hybrid by choice.'], salaryPublished: { min: 18000, max: 22000, currency: 'MXN', period: 'month' }, salaryMinUsd: 11900, salaryMaxUsd: 14540, languages: ['Spanish'], seniorityLevel: 'mid', department: 'Finance', skills: 'CONTPAQi, Month-end close', description: 'Cierre contable mensual, conciliaciones y declaraciones.', triggerIds: ['trg-hiring-countries'], hoursAgo: 55 });
+  vacancy({ id: 'vac-203', title: 'Analista contable', companyId: 'comp-203', positionId: 'pos-01', searchText: 'analista contable', sourcePortal: 'indeed', countryCode: 'MX', divisionCode: 'MX-CMX', cityId: 'mx-cdmx', location: 'Ciudad de México', workModality: 'hybrid', jobUrl: 'https://mx.indeed.com/viewjob?jk=8b21d04c6e9a7f32', remoteViable: true, aiConfidence: 0.85, aiReasons: ['Month-end close and reconciliations on CONTPAQi; hybrid by choice.'], salaryPublished: { min: 18000, max: 22000, currency: 'MXN', period: 'month' }, salaryMinUsd: 11900, salaryMaxUsd: 14540, languages: ['Spanish'], seniorityLevel: 'mid', department: 'Finance', skills: 'CONTPAQi, Month-end close', description: 'Cierre contable mensual, conciliaciones y declaraciones.', triggerIds: ['trg-hiring-countries'], hoursAgo: 55 });
   vacancy({ id: 'vac-204', title: 'Software Developer', companyId: 'comp-204', positionId: 'pos-21', searchText: 'software developer', sourcePortal: 'indeed', countryCode: 'PH', divisionCode: 'PH-07', cityId: 'ph-cebu', location: 'Cebu City', workModality: 'remote', jobUrl: 'https://ph.indeed.com/viewjob?jk=5a8d2e71c4b09f13', remoteViable: true, aiConfidence: 0.95, aiReasons: ['Fully remote product team.'], salaryPublished: { min: 60000, max: 85000, currency: 'PHP', period: 'month' }, salaryMinUsd: 12480, salaryMaxUsd: 17680, languages: ['English'], seniorityLevel: 'mid', department: 'Engineering', skills: 'Python, Django, PostgreSQL', description: 'Build payment features for a Southeast Asian fintech.', triggerIds: ['trg-hiring-countries'], hoursAgo: 70 });
   vacancy({ id: 'vac-205', title: 'Desarrollador full stack', companyId: 'comp-205', positionId: 'pos-21', searchText: 'desarrollador full stack', sourcePortal: 'linkedin', countryCode: 'AR', divisionCode: 'AR-X', cityId: 'ar-cordoba', location: 'Córdoba', workModality: 'remote', jobUrl: 'https://www.linkedin.com/jobs/view/3912003571', remoteViable: true, aiConfidence: 0.91, aiReasons: ['Remote-first studio working for US clients.'], salaryPublished: { min: 1800, max: 2400, currency: 'USD', period: 'month' }, salaryMinUsd: 21600, salaryMaxUsd: 28800, languages: ['Spanish', 'English'], seniorityLevel: 'senior', department: 'Engineering', skills: 'React, Node.js, AWS', description: 'Desarrollo de producto para clientes de EE. UU., en dólares.', triggerIds: ['trg-hiring-countries'], hoursAgo: 96 });
-  vacancy({ id: 'vac-206', title: 'Agente de call center bilingüe', companyId: 'comp-201', positionId: 'pos-04', searchText: 'agente de call center bilingüe', sourcePortal: 'computrabajo', countryCode: 'CO', divisionCode: 'CO-ANT', cityId: 'co-medellin', location: 'Medellín', workModality: 'onsite', jobUrl: 'https://co.computrabajo.com/ofertas-de-trabajo/oferta-de-trabajo-de-agente-bilingue-77C0E2', remoteViable: false, aiConfidence: 0.78, aiReasons: ['Requires on-site badge access for a regulated bank account.'], salaryPublished: { min: 2600000, max: null, currency: 'COP', period: 'month' }, salaryMinUsd: 7800, salaryMaxUsd: null, languages: ['Spanish', 'English'], seniorityLevel: 'entry', department: 'Customer Service', skills: 'English B2, Banking', description: 'Atención bilingüe para un banco, en sede.', triggerIds: ['trg-hiring-countries'], hoursAgo: 20 });
+  vacancy({ id: 'vac-206', title: 'Agente de call center bilingüe', companyId: 'comp-201', positionId: 'pos-04', searchText: 'agente de call center bilingüe', sourcePortal: 'indeed', countryCode: 'CO', divisionCode: 'CO-ANT', cityId: 'co-medellin', location: 'Medellín', workModality: 'onsite', jobUrl: 'https://co.indeed.com/viewjob?jk=77c0e2b5a1d83e94', remoteViable: false, aiConfidence: 0.78, aiReasons: ['Requires on-site badge access for a regulated bank account.'], salaryPublished: { min: 2600000, max: null, currency: 'COP', period: 'month' }, salaryMinUsd: 7800, salaryMaxUsd: null, languages: ['Spanish', 'English'], seniorityLevel: 'entry', department: 'Customer Service', skills: 'English B2, Banking', description: 'Atención bilingüe para un banco, en sede.', triggerIds: ['trg-hiring-countries'], hoursAgo: 20 });
 })();
 
 /* ---- 20.9 Estado de las entidades ----------------------------------------- */
@@ -4651,7 +4662,7 @@ const SOURCE_TRIGGER = {
   'general-us-openings': 'trg-new-clients', prospect_engine: 'trg-new-clients',
   'current-client-us-openings': 'trg-current-clients', on_demand_openings: 'trg-on-demand'
 };
-const PORTAL_SERVICE = { indeed: 'svc-indeed', linkedin: 'svc-linkedin', computrabajo: 'svc-computrabajo', website: 'svc-indeed', manual: null };
+const PORTAL_SERVICE = { indeed: 'svc-indeed', linkedin: 'svc-linkedin', website: 'svc-indeed', manual: null };
 
 (function seedRelease4() {
   function parseK(text) {

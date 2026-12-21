@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="tokens.css?v=20261217a" />
   <link rel="stylesheet" href="theme.css?v=20261217a" />
   <link rel="stylesheet" href="styles.css?v=20261217a">
-  <link rel="stylesheet" href="r4-config.css?v=20261221b">
+  <link rel="stylesheet" href="r4-config.css?v=20261221c">
   <style>
     .settings-layout { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
     .settings-content { flex: 1; min-width: 320px; }
@@ -381,7 +381,7 @@
   </div>
   <div class="toast-container" id="toastContainer"></div>
 
-  <script src="rbac.js?v=20261221b"></script>
+  <script src="rbac.js?v=20261221c"></script>
   <script src="r4-logs.js?v=20261221b"></script>
   <script>
     /* ------------------------------------------------------------------------
@@ -1807,7 +1807,18 @@
         .map(t => '<a href="#triggers/' + esc(t.id) + '">' + esc(t.name) + '</a>');
     }
     const AI_GROUP = { key: 'ai', label: 'AI analysis' };
-    function svcProp(label, html) { return '<div class="r4-svcprop"><dt>' + label + '</dt><dd>' + html + '</dd></div>'; }
+    // Estado del servicio (HUPEM-11.4): en evaluación = su POC está en curso.
+    const SVC_STATUS = {
+      active: { label: 'Active', cls: 'badge-success' },
+      evaluation: { label: 'In evaluation', cls: 'badge-info' },
+      planned: { label: 'Planned', cls: 'badge-neutral' },
+      inactive: { label: 'Inactive', cls: 'badge-neutral' }
+    };
+    function svcStatus(s) {
+      const st = SVC_STATUS[s.status] || SVC_STATUS.active;
+      return '<span class="badge ' + st.cls + '">' + st.label + '</span>';
+    }
+    // Una tabla por etapa, como las demás listas de Settings; lo que recibe y entrega la etapa va encima.
     function renderServiceCatalog() {
       const el = document.getElementById('svcCatalog'); if (!el) return;
       // El servicio de IA va en su propio grupo, después de las etapas que analiza.
@@ -1818,18 +1829,19 @@
         const io = SVC_IO[st.key] || {};
         return '<section class="r4-svcgroup"><header class="r4-svcgroup-head"><h4 class="r4-svcgroup-title">' + esc(st.label) + '</h4>' +
             '<dl class="r4-svcio"><div><dt>Receives</dt><dd>' + esc(io.in || '') + '</dd></div><div><dt>Returns</dt><dd>' + esc(io.out || '') + '</dd></div></dl></header>' +
-          '<div class="r4-svcgrid">' + list.map(s => {
-          const users = serviceUsers(s);
-          const sub = svcSub(s);
-          return '<article class="r4-svcitem"><header class="r4-svcitem-head">' + svcLogo(s) +
-              '<div class="r4-svccard-body"><div class="r4-svcitem-name">' + esc(svcTitle(s)) + '</div>' + (sub ? '<div class="r4-svccard-sub">' + esc(sub) + '</div>' : '') + '</div>' + svcBoard(s) + '</header>' +
-            '<dl class="r4-svcprops">' +
-              svcProp('Countries', esc(s.countries.map(countryName).join(', '))) +
-              svcProp('Measured in', esc(s.unit || '')) +
-              (s.stage === 'ai' ? svcProp('Prompts', '<a href="#prompts" onclick="showSection(\'prompts\'); return false;">' + esc(PROMPT_USES.map(u => u.name).join(', ')) + '</a>') : '') +
-              svcProp('Used by', users.length ? users.join(', ') : '<span class="r4-muted">Not used yet</span>') +
-            '</dl></article>';
-        }).join('') + '</div></section>';
+          '<div class="r4-tablewrap"><table class="r4-table r4-svclist"><thead><tr><th>Service</th><th>Status</th><th>Countries</th><th>Measured in</th><th>Used by</th></tr></thead><tbody>' +
+          list.map(s => {
+            const users = serviceUsers(s);
+            const sub = s.stage === 'ai'
+              ? '<a href="#prompts" onclick="showSection(\'prompts\'); return false;">Prompts by country</a>'
+              : esc(svcSub(s));
+            return '<tr><td><div class="r4-svclist-name">' + svcMark(s) + '<div><span class="r4-cellname">' + esc(svcTitle(s)) + '</span>' +
+                (sub ? '<span class="r4-cellsub">' + sub + '</span>' : '') + '</div></div></td>' +
+              '<td>' + svcStatus(s) + '</td>' +
+              '<td>' + esc(s.countries.map(countryName).join(', ')) + '</td>' +
+              '<td>' + esc(s.unit || '') + '</td>' +
+              '<td>' + (users.length ? users.join(', ') : '<span class="r4-muted">Not used yet</span>') + '</td></tr>';
+          }).join('') + '</tbody></table></div></section>';
       }).join('');
     }
     // === Navegación de secciones ===

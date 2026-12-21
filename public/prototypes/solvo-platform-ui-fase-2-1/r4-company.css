@@ -247,5 +247,14 @@
 .im-new { display: inline-flex; padding: 0 6px; border-radius: 20px; font-size: 10px; font-weight: var(--font-semibold); color: var(--text-inverse); background: var(--color-secondary); }
 .im-legend { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); font-size: var(--text-xs); color: var(--text-muted); }
 .im-template .op-actionbtn { white-space: nowrap; flex: 0 0 auto; }
-.im-table td:nth-child(2) { min-width: 190px; }
-.im-table td:nth-child(4) { min-width: 160px; }
+.im-table td:nth-child(1) { min-width: 190px; }
+.im-table td:nth-child(3) { min-width: 200px; }
+.im-person.is-error { border-color: var(--color-error); color: var(--status-error-fg); }
+.im-flag { display: inline-flex; padding: 0 6px; border-radius: 20px; font-size: 10px; font-weight: var(--font-semibold); color: var(--text-inverse); background: var(--color-error); }
+.im-changes { list-style: none; margin: var(--space-1) 0 0; padding: 0; font-size: var(--text-xs); color: var(--text-secondary); }
+.im-changes li { line-height: 1.5; }
+.im-changes s { color: var(--text-muted); }
+.im-changes-field { font-weight: var(--font-semibold); color: var(--text-primary); }
+.im-xcol { width: 32px; text-align: right; }
+.im-remove { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 1px solid transparent; border-radius: var(--radius-card); color: var(--text-muted); background: none; cursor: pointer; }
+.im-remove:hover { color: var(--status-error-fg); border-color: var(--border-default); }

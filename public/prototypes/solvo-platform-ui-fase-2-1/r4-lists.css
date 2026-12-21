@@ -14,7 +14,6 @@
 .badge-primary { background-color: var(--status-accent-bg); color: var(--status-accent-fg); }
 
 /* ---- Servicios de vacantes como fichas pequeñas ---------------------------- */
-.op-portal-computrabajo { background: var(--status-accent-bg); color: var(--status-accent-fg); }
 .op-portal-theirstack { background: var(--status-neutral-bg); color: var(--status-neutral-fg); }
 
 /* ---- Card: origen (trigger + servicios) ------------------------------------ */
@@ -174,7 +173,6 @@
 }
 
 /* El portal es un dato descriptivo: todos en neutro, como en styles.css */
-.op-portal-computrabajo,
 .op-portal-theirstack { background: transparent; box-shadow: inset 0 0 0 1px var(--border-default); color: var(--text-secondary); }
 
 /* ---- Locations en Filters: acordeón por país, 20 por página ----------------- */

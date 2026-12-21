@@ -622,6 +622,15 @@ button.r4-citylist-item:focus-visible { outline: none; box-shadow: var(--focus-r
 .r4-svcio div { display: flex; gap: var(--space-2); max-width: 520px; }
 .r4-svcio dt { flex: 0 0 auto; color: var(--text-muted); }
 .r4-svcio dd { margin: 0; }
+.r4-svclist { min-width: 760px; }
+.r4-svclist th:nth-child(1) { width: 29%; }
+.r4-svclist th:nth-child(2) { width: 15%; }
+.r4-svclist th:nth-child(3) { width: 21%; }
+.r4-svclist th:nth-child(4) { width: 12%; }
+.r4-svclist td { vertical-align: top; }
+.r4-svclist td:nth-child(2) .badge { white-space: nowrap; }
+.r4-svclist-name { display: flex; align-items: center; gap: var(--space-3); }
+.r4-svclist-name .r4-svclogo, .r4-svclist-name .r4-svcmono { width: 28px; height: 28px; }
 .r4-svcgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-3); }
 .r4-svcitem {
   display: flex; flex-direction: column; gap: var(--space-3);
