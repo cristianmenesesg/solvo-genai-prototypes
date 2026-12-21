@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="tokens.css?v=20261217a" />
   <link rel="stylesheet" href="theme.css?v=20261217a" />
   <link rel="stylesheet" href="styles.css?v=20261217a">
-  <link rel="stylesheet" href="r4-company.css?v=20261217a">
+  <link rel="stylesheet" href="r4-company.css?v=20261221a">
   <script src="theme.js?v=20261217a"></script>
 </head>
 <body>
@@ -419,7 +419,7 @@
 
   <!-- Toast Container -->
 
-  <script src="rbac.js?v=20261217a"></script>
+  <script src="rbac.js?v=20261221a"></script>
   <script>
     /* ------------------------------------------------------------------------
        Company — detalle de una empresa (?id= y ?tab=).
@@ -561,9 +561,9 @@
           '<span class="pr-stage pr-stage-' + (STAGE_TONE[company.pipelineStage] || 'neutral') + '" id="stageBadge">' +
             esc(pipelineLabel(company.pipelineStage)) + '</span>' +
           // Estado de la empresa y tipo de empresa.
-          '<span title="' + esc((COMPANY_STATES[company.entityState] || {}).note || '') + '">' + stateBadge(COMPANY_STATES, company.entityState) + '</span>' +
+          (company.entityState ? '<span title="' + esc(COMPANY_STATES[company.entityState].note || '') + '">' + stateBadge(COMPANY_STATES, company.entityState) + '</span>' : '') +
           '<span class="op-cbadge' + (company.companyType && company.companyType !== 'direct_employer' ? ' op-cbadge-excluded' : '') + '">' +
-            esc(COMPANY_TYPES[company.companyType] || 'Type not classified') + '</span>' +
+            esc(COMPANY_TYPES[company.companyType] || 'Not classified yet') + '</span>' +
         '</div>' +
         '<h2 class="vd-title" id="companyName">' + esc(company.name) + '</h2>' +
         '<div class="vd-loc">' + ICON.pin + '<span>' + esc(hqLabel()) + '</span></div>' +
@@ -608,7 +608,7 @@
         specRow('Founded', company.yearFounded ? String(company.yearFounded) : '<em>Unknown</em>') +
         specRow('Triggers', (company.triggerIds || []).length ? esc(company.triggerIds.map(triggerName).join(', ')) : '<em>Created in the platform</em>',
           'Triggers that found the company') +
-        specRow('Source', company.originServiceId ? esc(serviceLabel(company.originServiceId)) : '<em>Not enriched</em>', 'Service that found the company') +
+        (company.engineLinked ? specRow('Source', company.originServiceId ? esc(serviceLabel(company.originServiceId)) : '<em>Not enriched</em>', 'Service that found the company') : '') +
         specRow('HQ country', esc(countryName(company.countryCode))) +
         specRow('HQ ' + ((engineCountry(company.countryCode) || {}).divisionLabel || 'division').toLowerCase(),
           company.divisionCode ? esc(divisionName(company.divisionCode)) + ' <span class="vd-raw">' + esc(company.divisionCode) + '</span>' : '<em>Unknown</em>') +
@@ -729,7 +729,7 @@
           specRow('ICP of reference', esc(countryName(company.countryCode))) +
           specRow('Signals', signalRow) +
           (company.isExcluded
-            ? specRow('Disqualified by', '<strong>' + esc(leadSignalLabel(company.exclusionReason)) + '</strong>', null, true)
+            ? specRow('Disqualified by', '<strong>' + esc(exclusionLabel(company.exclusionReason)) + '</strong>', null, true)
             : '') +
           specRow('Lead summary', esc(company.leadSummary), null, true) +
           specRow('Repeated posting', repeatedPosting(company.id)
@@ -776,7 +776,6 @@
         return;
       }
       el.innerHTML = searchLine + rows.map(function (v) {
-        const pub = salaryPublishedLabel(v);
         return '<article class="cd-pos">' +
           '<div class="cd-pos-main">' +
             '<a class="cd-pos-title" href="vacancy-detail.html?id=' + esc(v.id) + '">' + esc(v.title) + '</a>' +
@@ -784,8 +783,7 @@
               (v.positionId ? '<span class="op-tag op-tag-position">' + esc(getPositionName(v.positionId)) + '</span>' : '') +
               '<span class="op-tag">' + esc(modalityLabel(v.workModality)) + '</span>' +
               (placeLabel(v) ? '<span class="op-tag">' + esc(placeLabel(v)) + '</span>' : '') +
-              (salaryUsdLabel(v) ? '<span class="op-tag op-tag-salary">' + esc(salaryUsdLabel(v)) + '</span>' : '') +
-              (pub ? '<span class="cd4-salpub" title="Salary as published">' + esc(pub) + '</span>' : '') +
+              (salaryLocalLabel(v) ? '<span class="op-tag op-tag-salary" title="Salary as published">' + esc(salaryLocalLabel(v)) + '</span>' : '') +
             '</div>' +
           '</div>' +
           '<div class="cd-pos-side">' +
@@ -998,6 +996,7 @@
             currentSdrId: coData.sdrId,
             currentCoordinatorIds: coData.coordinatorIds,
             showInheritance: false,
+            canRemoveCoordinators: true,
             // Varios Sales Rep y varios coordinadores; quien guarda siendo coordinador o
             // supervisor ya viene sumado en newCoordinatorIds (HUSPL-2.9).
             onSave: function (newComercialIds, newSdrId, newCoordinatorIds) {
@@ -1360,12 +1359,10 @@
       const role = decisionRole(document.getElementById('newContactRole').value);
       fields.roleCode = role ? role.code : null;
       fields.decisionLevel = role ? role.level : null;
-      // Estado del decisor: con un correo que el envío acepta queda "con contacto"; si no, "encontrado".
-      fields.dmState = role ? ((fields.email && (fields.emailVerification === 'valid' || fields.emailVerification === 'accept_all')) ? 'with_contact' : 'found') : null;
+      // El estado del decisor lo escribe solo el motor: un contacto creado en la plataforma
+      // queda sin estado, y editarlo no cambia el que ya tiene.
       if (editingContactId) {
         const c = MOCK_CONTACTS.find(function (x) { return x.id === editingContactId; });
-        // Un decisor ya contactado sigue contactado: editar sus datos no deshace el envío.
-        if (c.dmState === 'contacted' && fields.roleCode) fields.dmState = 'contacted';
         Object.assign(c, fields);
         showToast('Contact updated', 'success');
       } else {
@@ -1374,6 +1371,7 @@
           companyId: company.id,
           interestSignal: null,
           analyzedAt: null,
+          dmState: null,
           originServiceId: null,
           createdAt: formatStamp(new Date()),
           lastExportedBy: null, lastExportedAt: null, exportCount: 0

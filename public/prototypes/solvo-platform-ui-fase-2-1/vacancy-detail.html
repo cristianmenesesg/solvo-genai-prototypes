@@ -201,7 +201,7 @@
   <!-- Toast Container -->
   <div class="toast-container" id="toastContainer"></div>
 
-  <script src="rbac.js?v=20261217a"></script>
+  <script src="rbac.js?v=20261221a"></script>
   <script>
     /* ------------------------------------------------------------------------
        Open Position — detalle de una vacante (?id=).
@@ -306,18 +306,14 @@
 
     /* ---- Cabecera ----------------------------------------------------------- */
     function renderHead() {
-      const salary = salaryUsdLabel(vacancy);
-      const published = salaryPublishedLabel(vacancy);
+      const salary = salaryLocalLabel(vacancy);
 
       let tags = '';
       if (vacancy.positionId) {
         tags += '<span class="op-tag op-tag-position" title="Catalog position — found with the term “' + esc(vacancy.searchText) + '”">' +
           esc(getPositionName(vacancy.positionId)) + '</span>';
       }
-      if (salary) {
-        tags += '<span class="op-tag op-tag-salary" title="Annual salary in USD">' + esc(salary) +
-          (published ? '<span class="r4-pub" title="As published">' + esc(published) + '</span>' : '') + '</span>';
-      }
+      if (salary) tags += '<span class="op-tag op-tag-salary" title="Salary as published">' + esc(salary) + '</span>';
 
       // Estado del motor y estado comercial son dos cosas: cada badge dice cuál es.
       document.getElementById('vdHead').innerHTML =
@@ -334,10 +330,9 @@
         '<div class="vd-tags">' + tags + '</div>' +
         '<div class="vd-actions">' +
           '<a class="op-btn-apply" href="' + esc(vacancy.jobUrl) + '" target="_blank" rel="noopener">Open original posting' + ICON.external + '</a>' +
-          // Editar y borrar la vacante es solo del Administrador; el cambio de estado comercial es
+          // Las vacantes no se editan. Borrar es solo del Administrador; el cambio de estado comercial es
           // de todos sobre las vacantes que ven. El borrado es lógico: el registro conserva su
           // historial y se puede restaurar.
-          (canEditVacancy() ? '<button type="button" class="op-actionbtn" onclick="openEditModal()">Edit</button>' : '') +
           '<button type="button" class="op-actionbtn" onclick="openStateChangeModal()">Change status</button>' +
           (canDeleteVacancy() ? '<button type="button" class="op-actionbtn" onclick="confirmDeleteVacancy()">Delete</button>' : '') +
         '</div>';
@@ -369,15 +364,12 @@
       const skills = String(vacancy.skills || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
 
       const country = engineCountry(vacancy.countryCode) || { name: vacancy.countryCode, divisionLabel: 'Division' };
-      const usd = salaryUsdLabel(vacancy);
-      const published = salaryPublishedLabel(vacancy);
-      const pub = vacancy.salaryPublished;
-      // USD anual primero; debajo, lo publicado con su moneda y periodo. Un aviso en USD
-      // por año no repite nada.
-      const salaryCell = usd
-        ? '<span class="r4-salary"><span>' + esc(usd) + '</span>' +
-          (published ? '<span class="r4-salary-pub" title="' + esc(pub.currency) + ' per ' + esc(pub.period) + '">Published as ' + esc(published) + '</span>' : '') + '</span>'
-        : '<em>Not stated</em>';
+      // En la moneda del aviso: lo publicado con su periodo y, debajo, el anual. Sin salario, no hay campo.
+      const local = salaryLocal(vacancy);
+      const salaryCell = local
+        ? '<span class="r4-salary"><span>' + esc(salaryLocalLabel(vacancy)) + '</span>' +
+          (local.period !== 'year' ? '<span class="r4-salary-pub">Annual ' + esc(salaryAnnualLabel(vacancy)) + '</span>' : '') + '</span>'
+        : '';
       const city = vacancy.cityId
         ? esc(cityName(vacancy.cityId))
         : vacancy.cityRaw ? esc(vacancy.cityRaw) : '<em>Not stated</em>';
@@ -387,7 +379,7 @@
         specRow('Seniority', esc(seniorityLabel(vacancy.seniorityLevel))) +
         specRow('Work modality', esc(modalityLabel(vacancy.workModality)), 'As stated in the posting') +
         specRow('Department', esc(vacancy.department)) +
-        specRow('Salary', salaryCell, 'Annual salary in USD') +
+        (salaryCell ? specRow('Salary', salaryCell, 'As published, in the posting\u2019s currency') : '') +
         specRow('Languages', (vacancy.languages || []).length
           ? (vacancy.languages || []).map(function (l) { return '<span class="op-tag">' + esc(l) + '</span>'; }).join(' ')
           : '<em>None stated</em>') +
@@ -514,7 +506,7 @@
     /* ---- Barra lateral -------------------------------------------------------- */
     function icpBadge(c) {
       const tier = icpTier(c);
-      if (tier === 'excluded') return '<span class="op-cbadge op-cbadge-excluded" title="Disqualified: ' + esc(leadSignalLabel(c.exclusionReason)) + '">Excluded</span>';
+      if (tier === 'excluded') return '<span class="op-cbadge op-cbadge-excluded" title="Disqualified: ' + esc(exclusionLabel(c.exclusionReason)) + '">Excluded</span>';
       if (tier === 'pending') return '<span class="op-cbadge" title="Not researched yet">Not scored</span>';
       const cls = tier === 'strong' ? ' op-cbadge-icp' : tier === 'moderate' ? ' op-cbadge-icp-mod' : '';
       return '<span class="op-cbadge' + cls + '" title="ICP score ' + c.icpScore + ' of 100">ICP ' + Math.round(c.icpScore) + (tier === 'strong' ? ' Strong' : tier === 'moderate' ? ' Moderate' : '') + '</span>';
@@ -547,8 +539,8 @@
         '<dl class="vd-colist">' +
           specRow('Industry', company.industryCode ? esc(getIndustryLabel(company.industryCode)) : '<em>Unclassified</em>') +
           specRow('Employees', company.sizeEmployees ? Number(company.sizeEmployees).toLocaleString('en-US') : '<em>Unknown</em>') +
-          specRow('State', stateBadge(COMPANY_STATES, company.entityState), (COMPANY_STATES[company.entityState] || {}).note) +
-          specRow('Type', company.companyType ? esc(COMPANY_TYPES[company.companyType]) : '<em>Not classified</em>') +
+          (company.entityState ? specRow('State', stateBadge(COMPANY_STATES, company.entityState), COMPANY_STATES[company.entityState].note) : '') +
+          specRow('Type', company.companyType ? esc(COMPANY_TYPES[company.companyType]) : '<em>Not classified yet</em>') +
           specRow('Location', esc(place(company)) || '<em>Unknown</em>') +
           specRow('Pipeline', '<span class="pr-stage pr-stage-' + pipelineTone(company.pipelineStage) + '">' + esc(pipelineLabel(company.pipelineStage)) + '</span>') +
           specRow('Open positions', '<strong>' + pos.total + '</strong> detected · <strong>' + pos.viable + '</strong> remote viable') +

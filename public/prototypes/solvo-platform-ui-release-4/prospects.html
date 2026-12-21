@@ -1020,8 +1020,8 @@
         countryCode: countryCode, divisionCode: divisionCode,
         website: website,
         domain: website ? website.replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^www\./, '') : null,
-        // Nace detectada y sin tipo: el motor la enriquece y la analiza cuando se pide su investigación.
-        entityState: 'detected', companyType: null, triggerIds: [],
+        // Creada en la plataforma: sin estado ni tipo hasta que el motor la enlace.
+        entityState: null, companyType: null, engineLinked: false, triggerIds: [],
         phone: document.getElementById('createPhone').value.trim() || null,
         city: city, state: divisionName(divisionCode), country: countryName(countryCode),
         linkedinId: null, indeedId: null, linkedinUrl: null, indeedUrl: null,

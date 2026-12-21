@@ -654,3 +654,33 @@ button.r4-citylist-item:focus-visible { outline: none; box-shadow: var(--focus-r
 }
 .r4-svcitem-head { align-items: flex-start; }
 .r4-svcitem-head > .r4-svcboard { margin-left: auto; }
+
+/* ---- System logs (HUPEM-12.3) ---------------------------------------------- */
+.lg-statusgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--space-2); margin-bottom: var(--space-4); }
+.lg-status {
+  display: flex; flex-direction: column; gap: 2px; text-align: left; cursor: pointer;
+  padding: var(--space-3); background: var(--bg-surface); color: var(--text-primary);
+  border: 1px solid var(--border-default); border-left: 3px solid var(--status-success-fg, var(--color-success));
+  border-radius: var(--radius-card); font: inherit;
+}
+.lg-status:hover { border-color: var(--border-strong, var(--color-secondary)); }
+.lg-status:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.lg-status.is-alerts { border-left-color: var(--color-warning); }
+.lg-status.is-failing { border-left-color: var(--color-error); }
+.lg-status-name { font-size: var(--text-sm); font-weight: var(--font-semibold); color: var(--text-strong); }
+.lg-status-stage { font-size: var(--text-xs); color: var(--text-muted); }
+.lg-status-foot { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: var(--space-2); }
+.lg-status-since { font-size: var(--text-xs); color: var(--text-secondary); }
+.lg-toolbar { flex-wrap: wrap; gap: var(--space-2); }
+.lg-toolbar .lg-filter { width: auto; max-width: 210px; }
+.lg-failure { font-size: var(--text-xs); color: var(--status-warning-fg); }
+.lg-failure.is-error { color: var(--status-error-fg); }
+.lg-table td { vertical-align: top; }
+.lg-detail { margin-bottom: var(--space-3); }
+.lg-message { margin-bottom: var(--space-3); }
+.lg-message p { margin-top: var(--space-1); font-size: var(--text-sm); color: var(--text-primary); }
+.lg-recipients { margin-top: var(--space-6); padding-top: var(--space-4); border-top: 1px solid var(--border-default); }
+.lg-subtitle { font-size: var(--text-base); font-weight: var(--font-semibold); color: var(--text-strong); }
+.lg-reclist { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-3); }
+.lg-recadd { display: flex; gap: var(--space-2); max-width: 420px; }
+.lg-table .badge { white-space: nowrap; }

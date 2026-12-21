@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="tokens.css?v=20261217a" />
   <link rel="stylesheet" href="theme.css?v=20261217a" />
   <link rel="stylesheet" href="styles.css?v=20261217a">
-  <link rel="stylesheet" href="r4-config.css?v=20261217a">
+  <link rel="stylesheet" href="r4-config.css?v=20261221a">
   <style>
     .settings-layout { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
     .settings-content { flex: 1; min-width: 320px; }
@@ -133,6 +133,11 @@
               Services
               <span class="st-navcount" id="navCountServices"></span>
             </button>
+            <button class="st-navitem" data-section="logs" onclick="showSection('logs', this)">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"></path></svg>
+              System logs
+              <span class="st-navcount" id="navCountLogs"></span>
+            </button>
             <div class="st-navgroup">Cold outreach</div>
             <button class="st-navitem" data-section="outreach" onclick="showSection('outreach', this)">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2"></rect><path d="m22 7-10 5L2 7"></path></svg>
@@ -164,6 +169,9 @@
               </div>
               <div id="svcCatalog"></div>
             </div>
+
+            <!-- Section: System logs (HUPEM-12.3) -->
+            <div class="settings-section" id="section-logs"><div id="logsMount"></div></div>
 
             <!-- Section: Positions & terms -->
             <div class="settings-section" id="section-terms">
@@ -373,7 +381,8 @@
   </div>
   <div class="toast-container" id="toastContainer"></div>
 
-  <script src="rbac.js?v=20261217a"></script>
+  <script src="rbac.js?v=20261221a"></script>
+  <script src="r4-logs.js?v=20261221a"></script>
   <script>
     /* ------------------------------------------------------------------------
        Settings — Configuración del motor (solo Administrador; requireAdmin()).
@@ -1831,10 +1840,11 @@
       }).join('');
     }
     // === Navegación de secciones ===
-    const SECTIONS = ['triggers', 'terms', 'geography', 'roles', 'prompts', 'services', 'outreach', 'showcase'];
+    const SECTIONS = ['triggers', 'terms', 'geography', 'roles', 'prompts', 'services', 'logs', 'outreach', 'showcase'];
     function showSection(sectionId, btn, keepHash) {
       if (SECTIONS.indexOf(sectionId) < 0) return;
       if (sectionId === 'services') renderServiceCatalog();
+      if (sectionId === 'logs') renderLogs();
       document.querySelectorAll('.settings-section').forEach(s => s.classList.remove('active'));
       document.querySelectorAll('.st-navitem').forEach(b => b.classList.remove('is-on'));
       const section = document.getElementById('section-' + sectionId);
@@ -1855,6 +1865,8 @@
       const set = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
       set('navCountTriggers', ENGINE_TRIGGERS.filter(t => t.isActive && !t.deletedAt).length + ' / ' + ENGINE_TRIGGERS.filter(t => !t.deletedAt).length);
       set('navCountServices', String(ENGINE_SERVICES.length));
+      const failing = Array.from(new Set(SYSTEM_LOGS.map(l => l.serviceId))).filter(id => (logServiceStatus(id) || {}).key === 'failing').length;
+      set('navCountLogs', failing ? failing + ' failing' : '');
       set('navCountTerms', String(POSITIONS_CATALOG.length));
       set('navCountGeo', String(ENGINE_COUNTRIES.length));
       set('navCountRoles', String(DECISION_ROLES.length));

@@ -7,7 +7,8 @@
   <link rel="stylesheet" href="tokens.css?v=20261217a" />
   <link rel="stylesheet" href="theme.css?v=20261217a" />
   <link rel="stylesheet" href="styles.css?v=20261217a">
-  <link rel="stylesheet" href="r4-company.css?v=20261217a">
+  <link rel="stylesheet" href="r4-config.css?v=20261221a">
+  <link rel="stylesheet" href="r4-company.css?v=20261221a">
   <script src="theme.js?v=20261217a"></script>
 </head>
 <body>
@@ -76,6 +77,12 @@
               </svg>
               New company
             </button>
+            <button type="button" class="op-actionbtn" id="importBtn" style="display:none;" onclick="openImportModal()">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" x2="12" y1="3" y2="15"></line>
+              </svg>
+              Import clients
+            </button>
             <button type="button" class="op-actionbtn" id="exportBtn" style="display:none;">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" x2="12" y1="15" y2="3"></line>
@@ -129,6 +136,20 @@
   </div>
 
   <!-- Create Company Modal -->
+  <!-- Import clients (HUSPL-3.1) -->
+  <div class="modal-overlay" id="importModal">
+    <div class="modal im-modal">
+      <div class="modal-header">
+        <h2 class="modal-title">Import clients</h2>
+        <button class="modal-close" onclick="closeImportModal()" aria-label="Close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="importBody"></div>
+      <div class="modal-footer" id="importFooter"></div>
+    </div>
+  </div>
+
   <div class="modal-overlay" id="createModal">
     <div class="modal" style="max-width: 500px;">
       <div class="modal-header">
@@ -235,7 +256,8 @@
     </div>
   </div>
 
-  <script src="rbac.js?v=20261217a"></script>
+  <script src="rbac.js?v=20261221a"></script>
+  <script src="r4-import.js?v=20261221a"></script>
   <script>
     /* ------------------------------------------------------------------------
        Companies — listado de empresas.
@@ -812,6 +834,7 @@
 
       const exportBtn = document.getElementById('exportBtn');
       exportBtn.style.display = canExportCompanies() ? '' : 'none';
+      document.getElementById('importBtn').style.display = canImportClients() ? '' : 'none';
       exportBtn.onclick = function () { handleExport(all); };
 
       renderPagination(all.length, pages);
@@ -863,34 +886,113 @@
     // columnas de la empresa repetidas para que se pueda ordenar y filtrar sin cruzar nada.
     // Una empresa sin contactos no aporta filas: el archivo lleva solo personas.
     // El acompañante despliega las posiciones de esas empresas, una fila por aviso.
+    // HUSPL-4.1: los contactos salen en un zip, un archivo por posición del catálogo, con una fila
+    // por posición y contacto. Si se marca, el archivo de vacantes va completo, sin dividir.
+    // HUSPL-4.3: la exportación del Administrator no cambia la marca de quién exportó, y sus
+    // archivos traen Exportado por y Fecha de exportación.
     function handleExport(companies) {
       const range = state.filters.detected && state.filters.detected.from
         ? state.filters.detected : { from: '', to: '' };
       const ids = new Set(companies.map(function (c) { return c.id; }));
       const relatedVacancies = MOCK_VACANCIES.filter(function (v) { return ids.has(v.companyId); });
       const relatedContacts = companies.reduce(function (acc, c) { return acc.concat(getContactsForCompany(c.id)); }, []);
-      const filas = relatedContacts.length;
-      const sinContactos = companies.filter(function (c) { return getContactsForCompany(c.id).length === 0; }).length;
+      const byPosition = contactFilesByPosition(companies, relatedVacancies);
+      const filas = byPosition.reduce(function (n, f) { return n + f.rows.length; }, 0);
+      const conFilas = new Set();
+      byPosition.forEach(function (f) { f.rows.forEach(function (r) { conFilas.add(r['Company ID_genai']); }); });
+      const isAdmin = getCurrentRole() === 'administrador';
 
       openExportPopup({
         entityLabel: 'companies',
         entityCount: companies.length,
-        alreadyExported: countAlreadyExported(companies),
-        note: 'One row per contact: ' + filas.toLocaleString('en-US') + ' rows.' +
-              (sinContactos ? ' ' + sinContactos.toLocaleString('en-US') + ' companies have no contacts yet and are not included.' : ''),
+        alreadyExported: isAdmin ? 0 : countAlreadyExported(companies),
+        note: 'A zip with one contacts file per position: ' + plural(byPosition.length, 'position') + ', ' +
+              plural(conFilas.size, 'company', 'companies') + ' with contacts and ' + plural(filas, 'contact row') + '.' +
+              (isAdmin ? ' Your export does not change who exported each record.' : ''),
         companions: [
-          { key: 'positions', label: 'Include positions', count: relatedVacancies.length, note: 'every position of these companies, one row each' }
+          { key: 'positions', label: 'Include positions', count: relatedVacancies.length, note: 'every position of these companies in one file' }
         ],
         onExport: function (selected) {
-          const files = [{ entity: 'prospectos', rows: prospectRowsR4(companies, exportFilename('prospectos', range.from, range.to).replace(/\.csv$/, '')), columns: PROSPECT_COLUMNS_R4 }];
-          if (selected.indexOf('positions') !== -1) files.push({ entity: 'posiciones', rows: vacancyRowsR4(relatedVacancies), columns: VACANCY_COLUMNS_R4 });
-          deliverExport(files, range.from, range.to);
-          markExported(companies);
-          markExported(relatedContacts);
-          if (selected.indexOf('positions') !== -1) markExported(relatedVacancies);
+          const extra = isAdmin ? ['Exportado por', 'Fecha de exportación'] : [];
+          const files = byPosition.map(function (f) {
+            return { name: safeFileName(f.position) + '.csv', rows: f.rows.map(withLastExport), columns: POSITION_CONTACT_COLUMNS.concat(extra) };
+          });
+          if (selected.indexOf('positions') !== -1) {
+            files.push({ name: exportFilename('posiciones', range.from, range.to), rows: vacancyRowsR4(relatedVacancies).map(withLastExport), columns: VACANCY_COLUMNS_R4.concat(extra) });
+          }
+          const zipName = exportFilename('contactos', range.from, range.to).replace(/\.csv$/, '.zip');
+          downloadBlob(zipStore(files.map(function (f) { return { name: f.name, text: buildCSVText(f.rows, f.columns) }; })), zipName);
+          showToast('Exported: ' + zipName + ' — ' + plural(byPosition.length, 'position file') + (selected.indexOf('positions') !== -1 ? ' and the positions file' : ''));
+          if (!isAdmin) {
+            markExported(companies);
+            markExported(relatedContacts);
+            if (selected.indexOf('positions') !== -1) markExported(relatedVacancies);
+          }
           render();
         }
       });
+    }
+    function plural(n, one, many) { return n.toLocaleString('en-US') + ' ' + (n === 1 ? one : (many || one + 's')); }
+    function safeFileName(name) { return String(name || 'Position').replace(/[\\/:*?"<>|]+/g, '-').trim(); }
+    // Las columnas de la última exportación las lee el Administrator; la fila guarda el registro de origen.
+    function withLastExport(row) {
+      const rec = row.__record;
+      const out = Object.assign({}, row);
+      delete out.__record;
+      if (rec) {
+        out['Exportado por'] = rec.lastExportedBy ? staffEmail(rec.lastExportedBy) : '';
+        out['Fecha de exportación'] = rec.lastExportedAt || '';
+      }
+      return out;
+    }
+    const POSITION_CONTACT_COLUMNS = ['Position'].concat(EXPORT_COLUMNS_PROSPECTS.slice(0, EXPORT_COLUMNS_PROSPECTS.indexOf('Detected Positions_genai') + 1),
+      ['Vacancies_genai', 'Vacancy URLs_genai', 'Role_genai', 'ICP Score_genai', 'Lead Summary_genai', 'Pipeline Stage_genai',
+       'Last Contacted_genai', 'Detected_genai', 'Company ID_genai', 'Company URL_genai', 'Status']);
+    function platformUrl(page, id) { return new URL(page + '?id=' + encodeURIComponent(id), location.href).href; }
+    // Un archivo por posición del catálogo que tienen las empresas del recorte. En cada empresa,
+    // sus vacantes de esa posición dan los títulos, los enlaces del portal y los de Solvo Platform,
+    // en el mismo orden; cada contacto de la empresa es una fila.
+    function contactFilesByPosition(companies, vacancies) {
+      // Filas de contactos por empresa, cada una con su contacto de origen.
+      const rowsByCompany = {};
+      companies.forEach(function (c) {
+        const contacts = getContactsForCompany(c.id);
+        rowsByCompany[c.id] = buildProspectExportRows([c], '').map(function (r) {
+          const ct = contacts.find(function (x) { return x.linkedinUrl && x.linkedinUrl === r['Person Linkedin Url']; }) ||
+            contacts.find(function (x) { return x.position === r['Title'] && String(x.fullName || '').indexOf(r['First Name']) === 0; }) || {};
+          return { row: r, ct: ct };
+        });
+      });
+      const positions = {};
+      vacancies.forEach(function (v) {
+        if (!v.positionId) return;
+        const key = v.positionId;
+        positions[key] = positions[key] || { position: getPositionName(key) || key, byCompany: {} };
+        (positions[key].byCompany[v.companyId] = positions[key].byCompany[v.companyId] || []).push(v);
+      });
+      return Object.keys(positions).map(function (key) {
+        const pos = positions[key];
+        const rows = [];
+        Object.keys(pos.byCompany).forEach(function (companyId) {
+          const vacs = pos.byCompany[companyId];
+          (rowsByCompany[companyId] || []).forEach(function (x) {
+            const r = x.row, ct = x.ct;
+            const role = DECISION_ROLES.find(function (x) { return x.code === ct.roleCode; });
+            rows.push(Object.assign({}, r, {
+              'Position': pos.position,
+              'Detected Positions_genai': vacs.map(function (v) { return v.title; }).join(' | '),
+              'Vacancies_genai': vacs.map(function (v) { return v.jobUrl || ''; }).join(' | '),
+              'Vacancy URLs_genai': vacs.map(function (v) { return platformUrl('vacancy-detail.html', v.id); }).join(' | '),
+              'Role_genai': role ? role.label : '',
+              'Company URL_genai': platformUrl('company-detail.html', companyId),
+              'Status': (DM_STATES[ct.dmResult || 'found'] || {}).label || '',
+              __record: ct
+            }));
+          });
+        });
+        return { position: pos.position, rows: rows };
+      }).filter(function (f) { return f.rows.length; })
+        .sort(function (a, b) { return a.position.localeCompare(b.position); });
     }
 
     /* ---- Columnas de Release 4 en la exportación ------------------------------ */
@@ -918,7 +1020,18 @@
     }
     // Acompañante de posiciones: país, división, ciudad y trigger de cada aviso; Fuente trae
     // el servicio de origen.
-    const VACANCY_COLUMNS_R4 = EXPORT_COLUMNS_VACANCIES.concat(['País', 'División', 'Ciudad', 'Trigger']);
+    const VACANCY_COLUMNS_R4 = (function () {
+      const cols = EXPORT_COLUMNS_VACANCIES.concat(['País', 'División', 'Ciudad', 'Trigger', 'State']);
+      cols.splice(cols.indexOf('Rango salarial'), 1, 'Salario mínimo', 'Salario máximo', 'Moneda', 'Periodo', 'Salario anual mínimo', 'Salario anual máximo');
+      return cols;
+    })();
+    function salaryCells(v) {
+      const p = salaryLocal(v);
+      if (!p) return {};
+      const f = SALARY_ANNUAL_FACTOR[p.period] || 1;
+      return { 'Salario mínimo': p.min || '', 'Salario máximo': p.max || '', 'Moneda': p.currency, 'Periodo': p.period,
+        'Salario anual mínimo': p.min ? p.min * f : '', 'Salario anual máximo': p.max ? p.max * f : '' };
+    }
     function vacancyRowsR4(vacancies) {
       const rows = [];
       vacancies.forEach(function (v) {
@@ -927,8 +1040,10 @@
             'País': countryName(v.countryCode), 'División': divisionName(v.divisionCode),
             'Ciudad': v.cityId ? cityName(v.cityId) : (v.cityRaw || ''),
             'Trigger': (v.triggerIds || []).map(triggerName).join(' | '),
-            'Fuente': v.originServiceId ? serviceLabel(v.originServiceId) : 'Manual'
-          }));
+            'Fuente': v.originServiceId ? serviceLabel(v.originServiceId) : 'Manual',
+            'State': v.entityState || '',
+            __record: v
+          }, salaryCells(v)));
         });
       });
       return sortForExport(rows, 'Detectada', 'Empresa');
@@ -1022,8 +1137,8 @@
         countryCode: countryCode, divisionCode: divisionCode,
         website: website,
         domain: website ? website.replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^www\./, '') : null,
-        // Nace detectada y sin tipo: el motor la enriquece y la analiza cuando se pide su investigación.
-        entityState: 'detected', companyType: null, triggerIds: [],
+        // Creada en la plataforma: sin estado ni tipo hasta que el motor la enlace.
+        entityState: null, companyType: null, engineLinked: false, triggerIds: [],
         phone: document.getElementById('createPhone').value.trim() || null,
         city: city, state: divisionName(divisionCode), country: countryName(countryCode),
         linkedinId: null, indeedId: null, linkedinUrl: null, indeedUrl: null,

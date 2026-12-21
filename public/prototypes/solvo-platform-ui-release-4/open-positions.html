@@ -697,7 +697,7 @@
       const tier = icpTier(c);
       if (tier === 'excluded') {
         return '<span class="op-cbadge op-cbadge-excluded" title="Disqualified: ' +
-          esc(leadSignalLabel(c.exclusionReason)) + '">Excluded</span>';
+          esc(exclusionLabel(c.exclusionReason)) + '">Excluded</span>';
       }
       if (tier === 'pending') return '<span class="op-cbadge" title="Not researched yet">Not scored</span>';
       const cls = tier === 'strong' ? ' op-cbadge-icp' : tier === 'moderate' ? ' op-cbadge-icp-mod' : '';

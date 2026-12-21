@@ -4537,7 +4537,10 @@ const OUTREACH_SCHEDULES = engineLoad('r4Outreach', OUTREACH_SCHEDULES_SEED);
 
   MOCK_CONTACTS.push(
     { id: 'ct-101', companyId: 'comp-101', fullName: 'Lucía Fernández', position: 'Directora General', department: 'executive', seniorityLevel: 'c_suite', email: 'lucia.fernandez@lumenservicios.es', phone: '+34 610 555 301', linkedinUrl: 'https://linkedin.com/in/luciafernandez', roleCode: 'ceo', decisionLevel: 1, emailVerification: 'valid', analyzedAt: daysAgoStr(1), createdAt: daysAgoStr(1), providers: { person: 'svc-apollo-people', email: 'svc-hunter', phone: 'svc-apollo-people' } },
-    { id: 'ct-102', companyId: 'comp-101', fullName: 'Javier Ortega', position: 'Director Financiero', department: 'finance', seniorityLevel: 'c_suite', email: 'j.ortega@lumenservicios.es', phone: null, linkedinUrl: 'https://linkedin.com/in/javierortega', roleCode: 'cfo', decisionLevel: 1, emailVerification: 'accept_all', analyzedAt: daysAgoStr(1), createdAt: daysAgoStr(1), providers: { person: 'svc-hunter', email: 'svc-hunter' } }
+    { id: 'ct-102', companyId: 'comp-101', fullName: 'Javier Ortega', position: 'Director Financiero', department: 'finance', seniorityLevel: 'c_suite', email: 'j.ortega@lumenservicios.es', phone: null, linkedinUrl: 'https://linkedin.com/in/javierortega', roleCode: 'cfo', decisionLevel: 1, emailVerification: 'accept_all', analyzedAt: daysAgoStr(1), createdAt: daysAgoStr(1), providers: { person: 'svc-hunter', email: 'svc-hunter' } },
+    { id: 'ct-103', companyId: 'comp-101', fullName: 'Marta Ruiz', position: 'Directora de Operaciones', department: 'operations', seniorityLevel: 'c_suite', email: null, phone: null, linkedinUrl: 'https://linkedin.com/in/martaruiz', roleCode: 'coo', decisionLevel: 1, emailVerification: null, analyzedAt: daysAgoStr(0), createdAt: daysAgoStr(0), providers: { person: 'svc-apollo-people' } },
+    { id: 'ct-104', companyId: 'comp-101', fullName: 'Andrés Molina', position: 'Presidente del Consejo', department: 'executive', seniorityLevel: 'c_suite', email: null, phone: null, linkedinUrl: 'https://linkedin.com/in/andresmolina', roleCode: 'chairman', decisionLevel: 1, emailVerification: null, analyzedAt: daysAgoStr(1), createdAt: daysAgoStr(1), providers: { person: 'svc-apollo-people' } },
+    { id: 'ct-105', companyId: 'comp-101', fullName: 'Carmen Vidal', position: 'Directora Comercial', department: 'sales', seniorityLevel: 'director', email: null, phone: null, linkedinUrl: 'https://linkedin.com/in/carmenvidal', roleCode: 'vp_sales', decisionLevel: 1, emailVerification: null, dmResult: 'discarded', discardReason: 'Apollo found no email for this person.', analyzedAt: daysAgoStr(1), createdAt: daysAgoStr(1), providers: { person: 'svc-apollo-people' } }
   );
 
   const vbase = { status: 'detected', comercialId: null, comercialType: null, sdrId: null, sdrType: null, lastExportedBy: null, lastExportedAt: null, exportCount: 0, aiSignals: [], salary: null };
@@ -4568,12 +4571,16 @@ const VACANCY_STATES = {
   viable: { label: 'Viable', tone: 'success' },
   discarded: { label: 'Discarded', tone: 'danger' }
 };
+// Solo las empresas que el motor enlazó tienen estado. Las históricas de n8n y las creadas en
+// la plataforma quedan sin estado ni tipo: no se deducen de los datos de SPL.
 const COMPANY_STATES = {
   detected: { label: 'Detected', tone: 'neutral', note: 'Not enriched yet.' },
   enriched: { label: 'Enriched', tone: 'info', note: 'With domain, size and industry.' },
   missing_data: { label: 'Missing data', tone: 'warning', note: 'Missing domain, size or industry.' },
+  not_found: { label: 'Not found', tone: 'warning', note: 'No provider found the company.' },
   qualified: { label: 'Qualified', tone: 'success', note: 'Fits the ICP of its country.' },
-  excluded: { label: 'Excluded', tone: 'danger', note: 'A staffing agency or a government entity.' }
+  not_qualified: { label: 'Not qualified', tone: 'neutral', note: 'ICP score below the threshold of its country.' },
+  excluded: { label: 'Excluded', tone: 'danger', note: 'A staffing agency, a government entity, a nonprofit or a company with more than 500 employees.' }
 };
 const DM_STATES = {
   found: { label: 'Found', tone: 'neutral' },
@@ -4584,7 +4591,21 @@ const DM_STATES = {
   contacted: { label: 'Contacted', tone: 'info' }
 };
 const COMPANY_TYPES = {
-  direct_employer: 'Direct employer', staffing_agency: 'Staffing agency', government: 'Government'
+  direct_employer: 'Direct employer', staffing_agency: 'Staffing agency', government: 'Government', nonprofit: 'Nonprofit'
+};
+// Motivo de exclusión que deja el análisis de empresas (exclusion_reason de los prompts).
+const EXCLUSION_REASONS = {
+  staffing_agency: 'Staffing agency', government: 'Government entity', government_entity: 'Government entity',
+  nonprofit: 'Nonprofit', over_500_employees: 'More than 500 employees'
+};
+function exclusionLabel(code) { return EXCLUSION_REASONS[code] || leadSignalLabel(code); }
+// Empresas que el motor enlazó con la de SPL: al publicar sus vacantes, al calificarlas o al
+// pedir su investigación. Las demás son históricas de n8n o creadas en la plataforma.
+const ENGINE_COMPANIES = {
+  'comp-003': {}, 'comp-004': {}, 'comp-005': {}, 'comp-006': { exclusionReason: 'over_500_employees' },
+  'comp-007': { exclusionReason: 'nonprofit' }, 'comp-009': {}, 'comp-011': {}, 'comp-012': {},
+  'comp-101': {}, 'comp-102': {}, 'comp-201': {}, 'comp-202': { notFound: true }, 'comp-203': {},
+  'comp-204': {}, 'comp-205': {}
 };
 const SOURCE_TRIGGER = {
   'general-us-openings': 'trg-new-clients', prospect_engine: 'trg-new-clients',
@@ -4604,12 +4625,31 @@ const PORTAL_SERVICE = { indeed: 'svc-indeed', linkedin: 'svc-linkedin', computr
       if (!c.city && c.location) c.city = c.location.split(',')[0];
     }
     c.domain = c.website ? c.website.replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^www\./, '') : null;
-    c.companyType = c.exclusionReason === 'staffing_agency' ? 'staffing_agency' : (c.exclusionReason === 'government' ? 'government' : (c.isResearched || c.sizeEmployees ? 'direct_employer' : null));
-    if (c.isExcluded) c.entityState = 'excluded';
-    else if (c.icpScore !== null && c.icpScore !== undefined) c.entityState = 'qualified';
-    else if (c.sizeEmployees && c.industryCode && c.domain) c.entityState = 'enriched';
-    else if (c.isResearched || c.sizeEmployees) c.entityState = 'missing_data';
-    else c.entityState = 'detected';
+    // Estado y tipo salen solo del motor: una empresa que el motor no enlazó queda sin los dos.
+    const eng = ENGINE_COMPANIES[c.id];
+    c.engineLinked = !!eng;
+    if (!eng) {
+      c.entityState = null;
+      c.companyType = null;
+    } else {
+      // Cuando el motor analizó la empresa, la ficha muestra su análisis, exclusión incluida.
+      if (eng.exclusionReason) { c.isExcluded = true; c.exclusionReason = eng.exclusionReason; }
+      const analyzed = !!c.isExcluded || (c.icpScore !== null && c.icpScore !== undefined);
+      const reason = c.exclusionReason;
+      // Sin análisis no hay tipo. Excluida por tamaño sigue siendo empleador directo.
+      c.companyType = !analyzed ? null
+        : reason === 'staffing_agency' ? 'staffing_agency'
+        : (reason === 'government' || reason === 'government_entity') ? 'government'
+        : reason === 'nonprofit' ? 'nonprofit'
+        : 'direct_employer';
+      // Umbral de calificación de los prompts v1: 60.
+      if (eng.notFound) c.entityState = 'not_found';
+      else if (c.isExcluded) c.entityState = 'excluded';
+      else if (analyzed) c.entityState = c.icpScore >= 60 ? 'qualified' : 'not_qualified';
+      else if (c.sizeEmployees && c.industryCode && c.domain) c.entityState = 'enriched';
+      else if (c.isResearched || c.sizeEmployees) c.entityState = 'missing_data';
+      else c.entityState = 'detected';
+    }
     c.stateChangedAt = c.qualifiedAt || c.researchedAt || c.createdAt;
   });
   MOCK_VACANCIES.forEach(function (v) {
@@ -4656,13 +4696,17 @@ const PORTAL_SERVICE = { indeed: 'svc-indeed', linkedin: 'svc-linkedin', computr
     if (role) ct.decisionLevel = role.level;
     const company = MOCK_COMPANIES.find(function (c) { return c.id === ct.companyId; });
     if (!ct.providers) ct.providers = ct.roleCode ? { person: 'svc-apollo-people', email: 'svc-apollo-email', phone: ct.phone ? 'svc-apollo-phone' : null } : null;
-    if (!ct.roleCode) ct.dmState = null;
-    else if (company && company.lastContactedAt && ct.emailVerification === 'valid') ct.dmState = 'contacted';
+    // El estado del decisor sale solo del motor, que busca decisores en las empresas que calificó.
+    // Los contactos de SPL, históricos o creados en la plataforma, quedan sin estado. Contacted lo
+    // escribe el envío del motor: no se deduce del último contacto de la empresa.
+    const fromEngine = !!(company && company.engineLinked && company.entityState === 'qualified' && ct.roleCode);
+    if (!fromEngine) ct.dmState = null;
+    else if (ct.dmResult) ct.dmState = ct.dmResult;
     else if (ct.emailVerification === 'valid' || ct.emailVerification === 'accept_all') ct.dmState = 'with_contact';
     // Un rol que no recibe correo ni lleva búsqueda de teléfono no se selecciona para ningún canal.
     else if (role && !role.sendsEmail && !role.findsPhone) ct.dmState = 'not_selected';
     else ct.dmState = 'analyzed';
-    ct.emailsSent = ct.dmState === 'contacted' ? 1 : 0;
+    ct.emailsSent = company && company.lastContactedAt && ct.emailVerification === 'valid' ? 1 : 0;
     ct.unsubscribed = false;
   });
   MOCK_COMPANIES.forEach(function (c) { c.contactsCount = getContactsForCompany(c.id).length; });
@@ -4686,26 +4730,39 @@ const ENTITY_HISTORY = [];
     v.sources.slice(1).forEach(function (s) { push('vacancy', v.id, verdict, verdict, s.serviceId, s.triggerId, s.at, 'Also found by ' + serviceName(s.serviceId) + '; kept as one opening.'); });
   });
   MOCK_COMPANIES.forEach(function (c) {
+    if (!c.engineLinked) return;
     const first = MOCK_VACANCIES.filter(function (v) { return v.companyId === c.id; }).sort(function (a, b) { return parseStamp(a.sources[0].at) - parseStamp(b.sources[0].at); })[0];
     const trg = first ? first.sources[0].triggerId : (c.triggerIds[0] || 'trg-research');
     const t0 = first ? plus(first.sources[0].at, 13) : (c.createdAt + 'T10:00:00.000Z');
     push('company', c.id, null, 'detected', first ? 'svc-vacancy-analysis' : null, trg, t0, first ? 'Detected with the opening ' + first.title + '.' : 'Created in the platform.');
     if (c.entityState === 'detected') return;
     const t1 = plus(t0, 4);
+    if (c.entityState === 'not_found') {
+      push('company', c.id, 'detected', 'not_found', 'svc-brightdata', trg, t1, 'Neither Apollo nor Bright Data found the company.');
+      return;
+    }
     const essentials = c.sizeEmployees && c.industryCode && c.domain;
     push('company', c.id, 'detected', essentials ? 'enriched' : 'missing_data', 'svc-apollo-company', trg, t1, essentials ? null : 'Apollo returned the company without ' + (!c.domain ? 'domain' : !c.sizeEmployees ? 'size' : 'industry') + '.');
     if (!essentials && c.entityState !== 'missing_data') push('company', c.id, 'missing_data', 'enriched', 'svc-brightdata', trg, plus(t1, 3), 'Bright Data completed the essential data.');
-    if (c.entityState === 'qualified' || c.entityState === 'excluded') {
-      push('company', c.id, 'enriched', c.entityState, 'svc-company-analysis', trg, plus(t1, 8), c.entityState === 'excluded' ? 'Staffing agency: competes with Solvo.' : 'ICP score ' + c.icpScore + '.');
+    if (c.entityState === 'qualified' || c.entityState === 'not_qualified' || c.entityState === 'excluded') {
+      push('company', c.id, 'enriched', c.entityState, 'svc-company-analysis', trg, plus(t1, 8), c.entityState === 'excluded' ? (c.exclusionReason === 'staffing_agency' ? 'Staffing agency: competes with Solvo.' : exclusionLabel(c.exclusionReason) + '.') : 'ICP score ' + c.icpScore + '.');
     }
   });
   MOCK_CONTACTS.forEach(function (ct) {
-    if (!ct.roleCode) return;
+    // Solo los decisores que trajo el motor: los contactos de SPL no tienen historial del motor.
+    if (!ct.dmState) return;
+    const company = MOCK_COMPANIES.find(function (c) { return c.id === ct.companyId; });
+    const trg = (company && company.triggerIds[0]) || 'trg-new-clients';
     const at = (ct.analyzedAt || ct.createdAt || daysAgoIso(5)) + (String(ct.analyzedAt || '').length === 10 ? 'T12:00:00.000Z' : '');
-    push('decision_maker', ct.id, null, 'found', (ct.providers && ct.providers.person) || 'svc-apollo-people', 'trg-new-clients', at);
-    push('decision_maker', ct.id, 'found', 'analyzed', 'svc-dm-analysis', 'trg-new-clients', plus(at, 2), 'Role ' + (decisionRole(ct.roleCode) || { label: ct.roleCode }).label + '.');
-    if (ct.dmState === 'with_contact' || ct.dmState === 'contacted') push('decision_maker', ct.id, 'analyzed', 'with_contact', 'svc-apollo-email', 'trg-new-clients', plus(at, 3));
-    if (ct.dmState === 'contacted') push('decision_maker', ct.id, 'with_contact', 'contacted', 'svc-outreach-us', null, plus(at, 60 * 20), 'Cold email · United States.');
+    const role = 'Role ' + (decisionRole(ct.roleCode) || { label: ct.roleCode }).label + '.';
+    push('decision_maker', ct.id, null, 'found', (ct.providers && ct.providers.person) || 'svc-apollo-people', trg, at);
+    if (ct.dmState === 'not_selected') {
+      push('decision_maker', ct.id, 'found', 'not_selected', 'svc-dm-analysis', trg, plus(at, 2), role + ' No channel for this role.');
+      return;
+    }
+    push('decision_maker', ct.id, 'found', 'analyzed', 'svc-dm-analysis', trg, plus(at, 2), role);
+    if (ct.dmState === 'with_contact') push('decision_maker', ct.id, 'analyzed', 'with_contact', 'svc-apollo-email', trg, plus(at, 3));
+    if (ct.dmState === 'discarded') push('decision_maker', ct.id, 'analyzed', 'discarded', 'svc-apollo-email', trg, plus(at, 3), ct.discardReason || null);
   });
   function daysAgoIso(n) { return new Date(Date.now() - n * 86400000).toISOString().slice(0, 10); }
 })();

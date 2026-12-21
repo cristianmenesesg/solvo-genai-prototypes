@@ -128,7 +128,7 @@
     </div>
   </div>
 
-  <script src="rbac.js?v=20261217a"></script>
+  <script src="rbac.js?v=20261221a"></script>
   <script>
     /* ------------------------------------------------------------------------
        Open Positions — listado de vacantes (antes "Vacancies").
@@ -694,7 +694,7 @@
       const tier = icpTier(c);
       if (tier === 'excluded') {
         return '<span class="op-cbadge op-cbadge-excluded" title="Disqualified: ' +
-          esc(leadSignalLabel(c.exclusionReason)) + '">Excluded</span>';
+          esc(exclusionLabel(c.exclusionReason)) + '">Excluded</span>';
       }
       if (tier === 'pending') return '<span class="op-cbadge" title="Not researched yet">Not scored</span>';
       const cls = tier === 'strong' ? ' op-cbadge-icp' : tier === 'moderate' ? ' op-cbadge-icp-mod' : '';
@@ -704,17 +704,13 @@
     function renderCard(vac) {
       const c = company(vac) || {};
       const dms = getDecisionMakers(vac.companyId).map(function (d) { return Object.assign({}, d, { label: roleLabel(d.roleCode) }); });
-      const salary = salaryUsdLabel(vac);
-      const published = salaryPublishedLabel(vac);
+      const salary = salaryLocalLabel(vac);
       const speaksSpanish = (vac.languages || []).indexOf('Spanish') !== -1;
 
       let tags = '';
       if (vac.positionId) tags += '<span class="op-tag op-tag-position" title="Catalog position — found with “' + esc(vac.searchText) + '”">' + esc(getPositionName(vac.positionId)) + '</span>';
-      // USD anual primero; el publicado, cuando no es USD por año, al lado y en gris.
-      if (salary) {
-        tags += '<span class="op-tag op-tag-salary" title="Annual salary in USD' + (published ? ' · published as ' + esc(published) : '') + '">' + esc(salary) +
-          (published ? '<span class="r4-pub">' + esc(published) + '</span>' : '') + '</span>';
-      }
+      // El salario en la moneda del aviso, con su periodo.
+      if (salary) tags += '<span class="op-tag op-tag-salary" title="Salary as published">' + esc(salary) + '</span>';
       if (vac.seniorityLevel) tags += '<span class="op-tag">' + esc(seniorityLabel(vac.seniorityLevel)) + '</span>';
       if (speaksSpanish) tags += '<span class="op-tag op-tag-lang">Spanish</span>';
 
@@ -891,12 +887,28 @@
       const cols = EXPORT_COLUMNS_VACANCIES.slice();
       cols.splice(cols.indexOf('Ubicación') + 1, 0, 'País', 'División', 'Ciudad');
       cols.splice(cols.indexOf('Fuente'), 0, 'Trigger');
+      // HUPEM-11.12: el salario en la moneda del aviso, en columnas separadas, en lugar del rango.
+      cols.splice(cols.indexOf('Rango salarial'), 1, 'Salario mínimo', 'Salario máximo', 'Moneda', 'Periodo', 'Salario anual mínimo', 'Salario anual máximo');
+      // HUSPL-4.2: el estado de la vacante.
+      cols.push('State');
       return cols;
     })();
 
     // Extiende la fila de rbac una vacante a la vez: buildVacancyExportRows ordena, así que
     // armarlas juntas perdería la correspondencia fila ↔ vacante. El orden del contrato
     // (detección descendente, empresa ascendente) se aplica al final.
+    function salaryCells(v) {
+      const p = salaryLocal(v);
+      if (!p) return {};
+      const f = SALARY_ANNUAL_FACTOR[p.period] || 1;
+      return { 'Salario mínimo': p.min || '', 'Salario máximo': p.max || '', 'Moneda': p.currency, 'Periodo': p.period,
+        'Salario anual mínimo': p.min ? p.min * f : '', 'Salario anual máximo': p.max ? p.max * f : '' };
+    }
+    // HUSPL-4.3: el archivo del Administrator trae la última exportación de cada registro.
+    const isAdminExport = () => getCurrentRole() === 'administrador';
+    function exportedCells(rec) {
+      return isAdminExport() ? { 'Exportado por': rec.lastExportedBy ? staffEmail(rec.lastExportedBy) : '', 'Fecha de exportación': rec.lastExportedAt || '' } : {};
+    }
     function buildVacancyExportRowsR4(vacancies) {
       const rows = vacancies.map(function (v) {
         const row = buildVacancyExportRows([v])[0];
@@ -906,8 +918,9 @@
           // La ciudad fuera del catálogo se entrega como la publicó el aviso.
           'Ciudad': v.cityId ? cityName(v.cityId) : (v.cityRaw || ''),
           'Trigger': (v.triggerIds || []).map(triggerName).join(' | '),
-          'Fuente': v.originServiceId ? serviceLabel(v.originServiceId) : 'Manual'
-        });
+          'Fuente': v.originServiceId ? serviceLabel(v.originServiceId) : 'Manual',
+          'State': v.entityState || ''
+        }, salaryCells(v), exportedCells(v));
       });
       return sortForExport(rows, 'Detectada', 'Empresa');
     }
@@ -931,7 +944,8 @@
           { key: 'prospects', label: 'Include prospects', count: contactRows, note: 'one row per contact of those companies' }
         ],
         onExport: function (selected) {
-          const files = [{ entity: 'posiciones', rows: buildVacancyExportRowsR4(vacancies), columns: EXPORT_COLUMNS_VACANCIES_R4 }];
+          const extra = isAdminExport() ? ['Exportado por', 'Fecha de exportación'] : [];
+          const files = [{ entity: 'posiciones', rows: buildVacancyExportRowsR4(vacancies), columns: EXPORT_COLUMNS_VACANCIES_R4.concat(extra) }];
           if (selected.indexOf('prospects') !== -1) files.push({ entity: 'prospectos', rows: buildProspectExportRows(relatedCompanies, exportFilename('prospectos', range.from, range.to).replace(/\.csv$/, '')), columns: EXPORT_COLUMNS_PROSPECTS });
           deliverExport(files, range.from, range.to);
           if (tracksStatus) {

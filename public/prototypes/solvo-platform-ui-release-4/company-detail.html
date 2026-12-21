@@ -563,9 +563,9 @@
           '<span class="pr-stage pr-stage-' + (STAGE_TONE[company.pipelineStage] || 'neutral') + '" id="stageBadge">' +
             esc(pipelineLabel(company.pipelineStage)) + '</span>' +
           // Estado de la empresa y tipo de empresa.
-          '<span title="' + esc((COMPANY_STATES[company.entityState] || {}).note || '') + '">' + stateBadge(COMPANY_STATES, company.entityState) + '</span>' +
+          (company.entityState ? '<span title="' + esc(COMPANY_STATES[company.entityState].note || '') + '">' + stateBadge(COMPANY_STATES, company.entityState) + '</span>' : '') +
           '<span class="op-cbadge' + (company.companyType && company.companyType !== 'direct_employer' ? ' op-cbadge-excluded' : '') + '">' +
-            esc(COMPANY_TYPES[company.companyType] || 'Type not classified') + '</span>' +
+            esc(COMPANY_TYPES[company.companyType] || 'Not classified yet') + '</span>' +
         '</div>' +
         '<h2 class="vd-title" id="companyName">' + esc(company.name) + '</h2>' +
         '<div class="vd-loc">' + ICON.pin + '<span>' + esc(hqLabel()) + '</span>' +
@@ -736,7 +736,7 @@
           specRow('ICP of reference', esc(countryName(company.countryCode))) +
           specRow('Signals', signalRow) +
           (company.isExcluded
-            ? specRow('Disqualified by', '<strong>' + esc(leadSignalLabel(company.exclusionReason)) + '</strong>', null, true)
+            ? specRow('Disqualified by', '<strong>' + esc(exclusionLabel(company.exclusionReason)) + '</strong>', null, true)
             : '') +
           specRow('Lead summary', esc(company.leadSummary), null, true) +
           specRow('Repeated posting', repeatedPosting(company.id)
@@ -1381,12 +1381,10 @@
       const role = decisionRole(document.getElementById('newContactRole').value);
       fields.roleCode = role ? role.code : null;
       fields.decisionLevel = role ? role.level : null;
-      // Estado del decisor: con un correo que el envío acepta queda "con contacto"; si no, "encontrado".
-      fields.dmState = role ? ((fields.email && (fields.emailVerification === 'valid' || fields.emailVerification === 'accept_all')) ? 'with_contact' : 'found') : null;
+      // El estado del decisor lo escribe solo el motor: un contacto creado en la plataforma
+      // queda sin estado, y editarlo no cambia el que ya tiene.
       if (editingContactId) {
         const c = MOCK_CONTACTS.find(function (x) { return x.id === editingContactId; });
-        // Un decisor ya contactado sigue contactado: editar sus datos no deshace el envío.
-        if (c.dmState === 'contacted' && fields.roleCode) fields.dmState = 'contacted';
         Object.assign(c, fields);
         showToast('Contact updated', 'success');
       } else {
@@ -1395,6 +1393,7 @@
           companyId: company.id,
           interestSignal: null,
           analyzedAt: null,
+          dmState: null,
           providers: 'manual',
           createdAt: formatStamp(new Date()),
           lastExportedBy: null, lastExportedAt: null, exportCount: 0
