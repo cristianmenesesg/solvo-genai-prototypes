@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="tokens.css?v=20261217a" />
   <link rel="stylesheet" href="theme.css?v=20261217a" />
   <link rel="stylesheet" href="styles.css?v=20261217a">
-  <link rel="stylesheet" href="r4-config.css?v=20261221a">
+  <link rel="stylesheet" href="r4-config.css?v=20261221b">
   <style>
     .settings-layout { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
     .settings-content { flex: 1; min-width: 320px; }
@@ -381,8 +381,8 @@
   </div>
   <div class="toast-container" id="toastContainer"></div>
 
-  <script src="rbac.js?v=20261221a"></script>
-  <script src="r4-logs.js?v=20261221a"></script>
+  <script src="rbac.js?v=20261221b"></script>
+  <script src="r4-logs.js?v=20261221b"></script>
   <script>
     /* ------------------------------------------------------------------------
        Settings — Configuración del motor (solo Administrador; requireAdmin()).
@@ -577,8 +577,7 @@
        Los cambios rigen desde la próxima activación.
        ======================================================================== */
     const CHEVRON = '<svg class="r4-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>';
-    const STARTS_FROM = { terms: 'Terms and location', company: 'Current clients' };
-    const INPUT_LABEL = { terms: 'Terms and cities', companies: 'Current clients' };
+    const INPUT_LABEL = { terms: 'Terms and cities', companies: 'Companies' };
     const ICON_POWER = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v10"></path><path d="M18.4 6.6a9 9 0 1 1-12.77.04"></path></svg>';
     const isSched = t => t.kind !== 'request';
     const entryOf = t => TRIGGER_ENTRY_POINTS[t.entryPoint] || null;
@@ -588,11 +587,6 @@
     // Busca por términos (programado desde términos, o A pedido): elige sus posiciones.
     const usesPositions = t => t.searchBy === 'terms' || t.searchBy === 'both';
 
-    function startsLabel(t) {
-      if (isSched(t)) return STARTS_FROM[t.searchBy] || '—';
-      const e = entryOf(t);
-      return e ? e.label + ' button' : '—';
-    }
     // Lo que busca un programado lo dice el tipo de sus servicios de vacantes (el del primero
     // elegido); uno a pedido busca por términos. Sin servicios aún: ninguno.
     const svcInput = id => (engineService(id) || {}).input || null;
@@ -714,7 +708,6 @@
         '<p class="r4-rowdesc">' + esc(t.description || '') + '</p>' +
         '<dl class="r4-facts">' +
           fact('Activation', esc(activationLabel(t))) +
-          (sched ? fact('Starts from', esc(startsLabel(t))) : '') +
           fact('Countries', esc(countriesLabel(t.countries))) +
           (searchesOpenings(t) ? fact('Publication window', esc(windowLabel(t))) : '') +
         '</dl>' +
@@ -988,7 +981,7 @@
     // Un servicio se nombra como en el tablero de costos: «portal · proveedor» (Indeed · Oxylabs)
     // cuando consulta un portal de empleo de otro; si no, por su nombre. El logo grande es el del
     // proveedor (assets/logos) y el del portal va más chico; sin logo, la inicial del proveedor.
-    function svcTitle(s) { return s.board ? s.board + ' \u00b7 ' + s.provider : s.name; }
+    function svcTitle(s) { return s.board ? (s.input === 'companies' ? s.name : s.board) + ' \u00b7 ' + s.provider : s.name; }
     function svcLogo(s) {
       return s.logo ? '<img class="r4-svclogo" src="assets/logos/' + esc(s.logo) + '" alt="" width="28" height="28">'
         : '<span class="r4-svcmono" aria-hidden="true">' + esc((s.provider || s.name).charAt(0)) + '</span>';

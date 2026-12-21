@@ -128,7 +128,7 @@
     </div>
   </div>
 
-  <script src="rbac.js?v=20261221a"></script>
+  <script src="rbac.js?v=20261221b"></script>
   <script>
     /* ------------------------------------------------------------------------
        Open Positions — listado de vacantes (antes "Vacancies").
@@ -890,7 +890,7 @@
       // HUPEM-11.12: el salario en la moneda del aviso, en columnas separadas, en lugar del rango.
       cols.splice(cols.indexOf('Rango salarial'), 1, 'Salario mínimo', 'Salario máximo', 'Moneda', 'Periodo', 'Salario anual mínimo', 'Salario anual máximo');
       // HUSPL-4.2: el estado de la vacante.
-      cols.push('State');
+      cols.push('Estado de la vacante');
       return cols;
     })();
 
@@ -919,7 +919,7 @@
           'Ciudad': v.cityId ? cityName(v.cityId) : (v.cityRaw || ''),
           'Trigger': (v.triggerIds || []).map(triggerName).join(' | '),
           'Fuente': v.originServiceId ? serviceLabel(v.originServiceId) : 'Manual',
-          'State': v.entityState || ''
+          'Estado de la vacante': v.entityState || ''
         }, salaryCells(v), exportedCells(v));
       });
       return sortForExport(rows, 'Detectada', 'Empresa');

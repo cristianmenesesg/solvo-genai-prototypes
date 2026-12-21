@@ -5043,11 +5043,11 @@ function triggerName(id) { const t = engineTrigger(id); return t ? t.name : (id 
 function engineService(id) { return ENGINE_SERVICES.find(function (s) { return s.id === id; }) || null; }
 function serviceName(id) { const s = engineService(id); return s ? s.name : (id || ''); }
 // «Portal · proveedor» (Indeed · Oxylabs), como en Settings › Services; los de búsqueda por
-// empresa suman «Current clients». Sin portal, el nombre y el proveedor si no lo repite.
+// empresa con su nombre (Indeed by company · Oxylabs). Sin portal, el nombre y el proveedor si no lo repite.
 function serviceLabel(id) {
   const s = engineService(id);
   if (!s) return id || '';
-  if (s.board) return s.board + ' · ' + s.provider + (s.input === 'companies' ? ' · Current clients' : '');
+  if (s.board) return (s.input === 'companies' ? s.name : s.board) + ' · ' + s.provider;
   return s.provider && s.name.indexOf(s.provider) < 0 ? s.name + ' · ' + s.provider : s.name;
 }
 function stageLabel(key) { const s = ENGINE_STAGES.find(function (x) { return x.key === key; }); return s ? s.label : key; }
@@ -5360,4 +5360,12 @@ MOCK_VACANCIES.forEach(function (v) {
   if (v.comercialIds || v.comercialType !== 'inherited') return;
   const co = MOCK_COMPANIES.find(function (c) { return c.id === v.companyId; });
   if (co && co.comercialIds) setSalesReps(v, co.comercialIds);
+});
+
+/* ---- Código de cliente (HUSPL-3.1) ---------------------------------------- */
+// El código de cliente llega con el listado de clientes de Solvo (por ejemplo, C-3969); la
+// plataforma no lo genera. Los clientes que ya entraron con una carga lo tienen; los demás
+// cruzan por dominio o por nombre y lo reciben con la carga.
+MOCK_COMPANIES.filter(function (c) { return c.type === 'client'; }).forEach(function (c, i) {
+  if (!c.clientCode && i % 2 === 0) c.clientCode = 'C-' + (3900 + i * 7);
 });

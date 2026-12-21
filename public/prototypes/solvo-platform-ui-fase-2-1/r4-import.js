@@ -1,14 +1,10 @@
 /* ============================================================================
    COMPANIES › IMPORT CLIENTS (HUSPL-3.1 y HUSPL-3.2)
    Solo el Administrator. Plantilla, vista previa por fila (crea o actualiza, con
-   qué empresa cruza, asignaciones y personas nuevas), errores por fila y resumen.
+   qué empresa cruza y por qué dato, asignaciones y personas nuevas), errores por fila y resumen.
    ============================================================================ */
 
 const IMPORT_HEADERS = ['Client code', 'Name', 'Website', 'Country', 'Sales Reps', 'Coordinators'];
-// Los clientes actuales tienen su código de cliente.
-MOCK_COMPANIES.filter(function (c) { return c.type === 'client'; }).forEach(function (c, i) {
-  if (!c.clientCode) c.clientCode = 'SG-' + String(1040 + i * 7).padStart(5, '0');
-});
 
 const imp = { rows: [], fileName: '' };
 
@@ -18,6 +14,10 @@ function impCountry(v) {
   const q = String(v || '').trim().toLowerCase();
   if (!q) return null;
   return ENGINE_COUNTRIES.find(function (c) { return c.code.toLowerCase() === q || c.name.toLowerCase() === q; }) || null;
+}
+// Nombre sin mayúsculas, signos ni forma societaria final.
+function impName(v) {
+  return String(v || '').toLowerCase().replace(/[.,]/g, ' ').replace(/\b(inc|llc|ltd|corp|corporation|co|pllc|llp|lp|pc|s\.?a\.?s?)\s*$/, '').replace(/\s+/g, ' ').trim();
 }
 function impMember(mail) { return TEAM_MEMBERS.find(function (m) { return m.email.toLowerCase() === mail; }) || null; }
 
@@ -54,20 +54,25 @@ function impBuildPreview(text) {
     const errors = [];
     if (!row.code) errors.push('The client code is missing');
     if (!row.name) errors.push('The name is missing');
+    if (!row.reps.length) errors.push('The Sales Rep is missing');
     if (row.countryRaw && !row.country) errors.push('The country "' + row.countryRaw + '" does not exist');
-    if (!row.countryRaw) errors.push('The country is missing');
     const bad = row.reps.concat(row.coords).filter(function (m) { return !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m); });
     if (bad.length) errors.push('Invalid email: ' + bad.join(', '));
     if (row.code) {
       if (seen[row.code]) errors.push('The client code repeats row ' + seen[row.code]);
       else seen[row.code] = row.line;
     }
-    row.errors = errors;
+    // Cruza por código de cliente; si no, por dominio, si trae sitio web; si no, por nombre.
     const dom = impDomain(row.website);
     const byCode = row.code ? MOCK_COMPANIES.find(function (c) { return c.clientCode === row.code; }) : null;
     const byDomain = !byCode && dom ? MOCK_COMPANIES.find(function (c) { return impDomain(c.website || c.domain) === dom; }) : null;
-    row.match = byCode || byDomain || null;
-    row.matchBy = byCode ? 'client code' : byDomain ? 'domain' : '';
+    const byName = !byCode && !byDomain && row.name ? MOCK_COMPANIES.find(function (c) { return impName(c.name) === impName(row.name); }) : null;
+    row.match = byCode || byDomain || byName || null;
+    row.matchBy = byCode ? 'client code' : byDomain ? 'domain' : byName ? 'name' : '';
+    if (row.match && row.code && row.match.clientCode && row.match.clientCode !== row.code) {
+      errors.push(row.match.name + ' already has the client code ' + row.match.clientCode);
+    }
+    row.errors = errors;
     row.people = row.reps.map(function (m) { return { mail: m, role: 'comercial', member: impMember(m) }; })
       .concat(row.coords.map(function (m) { return { mail: m, role: 'coordinador', member: impMember(m) }; }));
     return row;
@@ -91,7 +96,7 @@ function impRender() {
         '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" x2="12" y1="3" y2="15"></line></svg>' +
         '<strong>Choose a CSV file</strong><span>One row per client</span></label>' +
       '<input type="file" id="importFile" accept=".csv,text/csv" hidden onchange="impOnFile(this)">' +
-      '<div class="im-template"><div><strong>Template</strong><span>' + IMPORT_HEADERS.map(impEsc).join(' · ') + '. Several Sales Reps or coordinators go in the same cell, separated by «;».</span></div>' +
+      '<div class="im-template"><div><strong>Template</strong><span>' + IMPORT_HEADERS.map(impEsc).join(' · ') + '. Client code, name and Sales Rep are required. Without a country, the client stays in United States. Several Sales Reps or coordinators go in the same cell, separated by «;».</span></div>' +
       '<button type="button" class="op-actionbtn" onclick="impDownloadTemplate()">Download template</button></div>' +
       '<div class="r4-err" id="importErr" style="display:none"></div>';
     foot.innerHTML = '<button class="btn btn-secondary" onclick="closeImportModal()">Cancel</button>';
@@ -118,7 +123,7 @@ function impRender() {
       const reps = r.people.filter(function (p) { return p.role === 'comercial'; });
       const coords = r.people.filter(function (p) { return p.role === 'coordinador'; });
       return '<tr><td class="num">' + r.line + '</td>' +
-        '<td><span class="r4-cellname">' + impEsc(r.name) + '</span><span class="r4-cellsub">' + impEsc(r.code + ' · ' + (r.country ? r.country.name : '')) + '</span></td>' +
+        '<td><span class="r4-cellname">' + impEsc(r.name) + '</span><span class="r4-cellsub">' + impEsc(r.code + ' · ' + (r.country ? r.country.name : 'United States')) + '</span></td>' +
         '<td>' + (r.match ? '<span class="badge badge-info">Update</span>' : '<span class="badge badge-success">Create</span>') + '</td>' +
         '<td>' + (r.match ? '<span class="r4-cellname">' + impEsc(r.match.name) + '</span><span class="r4-cellsub">By ' + r.matchBy + '</span>' : '<span class="r4-muted">New company</span>') + '</td>' +
         '<td><span class="im-people">' + (reps.length ? reps.map(impPersonChip).join('') : '<span class="r4-muted">None</span>') + '</span></td>' +
@@ -157,8 +162,8 @@ function impLoadText(text, name) {
 function impDownloadTemplate() {
   const sample = [
     IMPORT_HEADERS,
-    ['SG-01040', 'TechCorp Solutions', 'https://techcorp.com', 'United States', 'carlos.mendoza@solvo.global', 'ana.rodriguez@solvo.global'],
-    ['SG-02210', 'Northwind Logistics', 'https://northwindlogistics.com', 'United States', 'maria.garcia@solvo.global; sofia.ramirez@solvo.global', 'roberto.vargas@solvo.global']
+    ['C-3969', 'TechCorp Solutions', 'https://techcorp.com', 'United States', 'carlos.mendoza@solvo.global', 'ana.rodriguez@solvo.global'],
+    ['C-4012', 'Northwind Logistics', '', '', 'maria.garcia@solvo.global; sofia.ramirez@solvo.global', '']
   ];
   downloadBlob(new Blob([buildCSVText(sample.slice(1).map(function (r) { const o = {}; IMPORT_HEADERS.forEach(function (h, i) { o[h] = r[i]; }); return o; }), IMPORT_HEADERS)], { type: 'text/csv;charset=utf-8;' }), 'clients-template.csv');
 }
@@ -180,7 +185,8 @@ function impApply() {
   ok.forEach(function (r) {
     let c = r.match;
     if (!c) {
-      c = { id: 'comp-imp-' + (impSeq++), name: r.name, website: r.website, countryCode: r.country.code, country: r.country.name, type: 'client', pipelineStage: 'client', createdAt: new Date().toISOString().slice(0, 10) };
+      const country = r.country || impCountry('US') || { code: 'US', name: 'United States' };
+      c = { id: 'comp-imp-' + (impSeq++), name: r.name, website: r.website, countryCode: country.code, country: country.name, type: 'client', pipelineStage: 'client', createdAt: new Date().toISOString().slice(0, 10) };
       MOCK_COMPANIES.push(c); created++;
     } else updated++;
     c.clientCode = r.code; c.type = 'client';

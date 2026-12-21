@@ -7,8 +7,8 @@
   <link rel="stylesheet" href="tokens.css?v=20261217a" />
   <link rel="stylesheet" href="theme.css?v=20261217a" />
   <link rel="stylesheet" href="styles.css?v=20261217a">
-  <link rel="stylesheet" href="r4-config.css?v=20261221a">
-  <link rel="stylesheet" href="r4-company.css?v=20261221a">
+  <link rel="stylesheet" href="r4-config.css?v=20261221b">
+  <link rel="stylesheet" href="r4-company.css?v=20261221b">
   <script src="theme.js?v=20261217a"></script>
 </head>
 <body>
@@ -256,8 +256,8 @@
     </div>
   </div>
 
-  <script src="rbac.js?v=20261221a"></script>
-  <script src="r4-import.js?v=20261221a"></script>
+  <script src="rbac.js?v=20261221b"></script>
+  <script src="r4-import.js?v=20261221b"></script>
   <script>
     /* ------------------------------------------------------------------------
        Companies — listado de empresas.
@@ -914,8 +914,10 @@
         ],
         onExport: function (selected) {
           const extra = isAdmin ? ['Exportado por', 'Fecha de exportación'] : [];
+          // El archivo de contactos va con encabezados para Apollo; el de vacantes, en español.
+          const extraContacts = isAdmin ? ['Exported By_genai', 'Exported At_genai'] : [];
           const files = byPosition.map(function (f) {
-            return { name: safeFileName(f.position) + '.csv', rows: f.rows.map(withLastExport), columns: POSITION_CONTACT_COLUMNS.concat(extra) };
+            return { name: safeFileName(f.position) + '.csv', rows: f.rows.map(function (r) { return withLastExport(r, true); }), columns: POSITION_CONTACT_COLUMNS.concat(extraContacts) };
           });
           if (selected.indexOf('positions') !== -1) {
             files.push({ name: exportFilename('posiciones', range.from, range.to), rows: vacancyRowsR4(relatedVacancies).map(withLastExport), columns: VACANCY_COLUMNS_R4.concat(extra) });
@@ -935,19 +937,21 @@
     function plural(n, one, many) { return n.toLocaleString('en-US') + ' ' + (n === 1 ? one : (many || one + 's')); }
     function safeFileName(name) { return String(name || 'Position').replace(/[\\/:*?"<>|]+/g, '-').trim(); }
     // Las columnas de la última exportación las lee el Administrator; la fila guarda el registro de origen.
-    function withLastExport(row) {
+    function withLastExport(row, apollo) {
       const rec = row.__record;
       const out = Object.assign({}, row);
       delete out.__record;
       if (rec) {
-        out['Exportado por'] = rec.lastExportedBy ? staffEmail(rec.lastExportedBy) : '';
-        out['Fecha de exportación'] = rec.lastExportedAt || '';
+        out[apollo ? 'Exported By_genai' : 'Exportado por'] = rec.lastExportedBy ? staffEmail(rec.lastExportedBy) : '';
+        out[apollo ? 'Exported At_genai' : 'Fecha de exportación'] = rec.lastExportedAt || '';
       }
       return out;
     }
     const POSITION_CONTACT_COLUMNS = ['Position'].concat(EXPORT_COLUMNS_PROSPECTS.slice(0, EXPORT_COLUMNS_PROSPECTS.indexOf('Detected Positions_genai') + 1),
-      ['Vacancies_genai', 'Vacancy URLs_genai', 'Role_genai', 'ICP Score_genai', 'Lead Summary_genai', 'Pipeline Stage_genai',
-       'Last Contacted_genai', 'Detected_genai', 'Company ID_genai', 'Company URL_genai', 'Status']);
+      ['Vacancies_genai', 'Vacancy Portal URLs_genai', 'Vacancy Platform URLs_genai', 'Vacancy Triggers_genai', 'Vacancy Sources_genai',
+       'Role_genai', 'ICP Score_genai', 'Lead Summary_genai', 'Pipeline Stage_genai', 'Last Contacted_genai', 'Detected_genai',
+       'Company ID_genai', 'Company Platform URL_genai', 'Company Source_genai', 'Contact Source_genai', 'Decision Maker Status_genai']);
+    function companySourceLabel(c) { return c && c.originServiceId ? serviceLabel(c.originServiceId) : ''; }
     function platformUrl(page, id) { return new URL(page + '?id=' + encodeURIComponent(id), location.href).href; }
     // Un archivo por posición del catálogo que tienen las empresas del recorte. En cada empresa,
     // sus vacantes de esa posición dan los títulos, los enlaces del portal y los de Solvo Platform,
@@ -981,11 +985,16 @@
             rows.push(Object.assign({}, r, {
               'Position': pos.position,
               'Detected Positions_genai': vacs.map(function (v) { return v.title; }).join(' | '),
-              'Vacancies_genai': vacs.map(function (v) { return v.jobUrl || ''; }).join(' | '),
-              'Vacancy URLs_genai': vacs.map(function (v) { return platformUrl('vacancy-detail.html', v.id); }).join(' | '),
+              'Vacancies_genai': vacs.length,
+              'Vacancy Portal URLs_genai': vacs.map(function (v) { return v.jobUrl || ''; }).join(' | '),
+              'Vacancy Platform URLs_genai': vacs.map(function (v) { return platformUrl('vacancy-detail.html', v.id); }).join(' | '),
+              'Vacancy Triggers_genai': vacs.map(function (v) { return (v.triggerIds || []).map(triggerName).join(', '); }).join(' | '),
+              'Vacancy Sources_genai': vacs.map(function (v) { return v.originServiceId ? serviceLabel(v.originServiceId) : 'Manual'; }).join(' | '),
               'Role_genai': role ? role.label : '',
-              'Company URL_genai': platformUrl('company-detail.html', companyId),
-              'Status': (DM_STATES[ct.dmResult || 'found'] || {}).label || '',
+              'Company Platform URL_genai': platformUrl('company-detail.html', companyId),
+              'Company Source_genai': companySourceLabel(companies.find(function (c) { return c.id === companyId; })),
+              'Contact Source_genai': !ct.id ? '' : (ct.originServiceId ? serviceLabel(ct.originServiceId) : 'Manual'),
+              'Decision Maker Status_genai': ct.roleCode ? ((DM_STATES[ct.dmResult || 'found'] || {}).label || '') : '',
               __record: ct
             }));
           });
@@ -1021,7 +1030,7 @@
     // Acompañante de posiciones: país, división, ciudad y trigger de cada aviso; Fuente trae
     // el servicio de origen.
     const VACANCY_COLUMNS_R4 = (function () {
-      const cols = EXPORT_COLUMNS_VACANCIES.concat(['País', 'División', 'Ciudad', 'Trigger', 'State']);
+      const cols = EXPORT_COLUMNS_VACANCIES.concat(['País', 'División', 'Ciudad', 'Trigger', 'Estado de la vacante']);
       cols.splice(cols.indexOf('Rango salarial'), 1, 'Salario mínimo', 'Salario máximo', 'Moneda', 'Periodo', 'Salario anual mínimo', 'Salario anual máximo');
       return cols;
     })();
@@ -1041,7 +1050,7 @@
             'Ciudad': v.cityId ? cityName(v.cityId) : (v.cityRaw || ''),
             'Trigger': (v.triggerIds || []).map(triggerName).join(' | '),
             'Fuente': v.originServiceId ? serviceLabel(v.originServiceId) : 'Manual',
-            'State': v.entityState || '',
+            'Estado de la vacante': v.entityState || '',
             __record: v
           }, salaryCells(v)));
         });
