@@ -392,7 +392,7 @@
         specRow('City', city) +
         specRow((vacancy.triggerIds || []).length > 1 ? 'Triggers' : 'Trigger', esc((vacancy.triggerIds || []).map(triggerName).join(', ')),
           'Trigger that found the vacancy') +
-        specRow('Source', vacancy.originServiceId ? esc(serviceLabel(vacancy.originServiceId)) : '<em>Added manually</em>', 'Service that found the vacancy') +
+        specRow('Job portal', vacancyPortal(vacancy) === null ? '<em>Added manually</em>' : (vacancyPortal(vacancy) ? esc(vacancyPortal(vacancy)) : '<em>Not recorded</em>'), 'Where the vacancy was published') +
         specRow('Published', esc(formatDate(vacancy.publishedDate)) || '<em>Not stated</em>', 'Publication date of the posting');
 
       // Señales que el análisis etiquetó sobre la descripción (vacancies.ai_signals).
@@ -444,8 +444,7 @@
       el.innerHTML = rows.map(function (r) { return r.kind === 'engine' ? renderEngineEntry(r) : renderActivityEntry(r); }).join('');
     }
 
-    // Un cambio de estado del motor: de → a, con el servicio, el trigger y la versión de
-    // prompt que lo produjeron. "De → a" igual es una fuente más del mismo aviso.
+    // Un cambio de estado del motor: de → a, con el trigger que lo produjo, sin el servicio. "De → a" igual es una fuente más del mismo aviso.
     function renderEngineEntry(h) {
       const badge = function (k) { return stateBadge(VACANCY_STATES, k); };
       let headline;
@@ -453,7 +452,7 @@
       else if (h.from === h.to) headline = badge(h.to) + '<span class="r4-tl-same">New source, state unchanged</span>';
       else headline = badge(h.from) + '<span class="vd-tl-arrow">&rarr;</span>' + badge(h.to);
       const meta = [
-        h.by ? esc(h.by) : (h.serviceId ? esc(serviceLabel(h.serviceId)) : '<span class="vd-tl-system">Engine</span>'),
+        h.by ? esc(h.by) : '<span class="vd-tl-system">Engine</span>',
         h.triggerId ? esc(triggerName(h.triggerId)) : '',
         esc(formatWhen(h.at))
       ].filter(Boolean).join('<span class="vd-dot">·</span>');

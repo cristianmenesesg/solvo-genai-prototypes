@@ -2519,7 +2519,7 @@ function buildVacancyExportRows(vacancies) {
       // el texto del portal en salary_range y se entrega ese.
       'Rango salarial': salaryLabel(v) || v.salary || '',
       'Publicada': csvDate(v.publishedDate),
-      'Fuente': portalLabel(v.sourcePortal),
+      'Fuente': vacancyPortalText(v, 'Manual'),
       'Puntaje ICP': ctx['Puntaje ICP'],
       'Industria': ctx['Industria'],
       'Tamaño': ctx['Tamaño'],
@@ -4591,7 +4591,7 @@ const OUTREACH_SCHEDULES = engineLoad('r4Outreach', OUTREACH_SCHEDULES_SEED);
     { id: 'ct-102', companyId: 'comp-101', fullName: 'Javier Ortega', position: 'Director Financiero', department: 'finance', seniorityLevel: 'c_suite', email: 'j.ortega@lumenservicios.es', phone: null, linkedinUrl: 'https://linkedin.com/in/javierortega', roleCode: 'cfo', decisionLevel: 1, emailVerification: 'accept_all', analyzedAt: daysAgoStr(1), createdAt: daysAgoStr(1) },
     { id: 'ct-103', companyId: 'comp-101', fullName: 'Marta Ruiz', position: 'Directora de Operaciones', department: 'operations', seniorityLevel: 'c_suite', email: null, phone: null, linkedinUrl: 'https://linkedin.com/in/martaruiz', roleCode: 'coo', decisionLevel: 1, emailVerification: null, analyzedAt: daysAgoStr(0), createdAt: daysAgoStr(0) },
     { id: 'ct-104', companyId: 'comp-101', fullName: 'Andrés Molina', position: 'Presidente del Consejo', department: 'executive', seniorityLevel: 'c_suite', email: null, phone: null, linkedinUrl: 'https://linkedin.com/in/andresmolina', roleCode: 'chairman', decisionLevel: 1, emailVerification: null, analyzedAt: daysAgoStr(1), createdAt: daysAgoStr(1) },
-    { id: 'ct-105', companyId: 'comp-101', fullName: 'Carmen Vidal', position: 'Directora Comercial', department: 'sales', seniorityLevel: 'director', email: null, phone: null, linkedinUrl: 'https://linkedin.com/in/carmenvidal', roleCode: 'vp_sales', decisionLevel: 1, emailVerification: null, dmResult: 'discarded', discardReason: 'Apollo found no email for this person.', analyzedAt: daysAgoStr(1), createdAt: daysAgoStr(1) }
+    { id: 'ct-105', companyId: 'comp-101', fullName: 'Carmen Vidal', position: 'Directora Comercial', department: 'sales', seniorityLevel: 'director', email: null, phone: null, linkedinUrl: 'https://linkedin.com/in/carmenvidal', roleCode: 'vp_sales', decisionLevel: 1, emailVerification: null, dmResult: 'discarded', discardReason: 'No email found for this person.', analyzedAt: daysAgoStr(1), createdAt: daysAgoStr(1) }
   );
 
   const vbase = { status: 'detected', comercialId: null, comercialType: null, sdrId: null, sdrType: null, lastExportedBy: null, lastExportedAt: null, exportCount: 0, aiSignals: [], salary: null };
@@ -4790,7 +4790,7 @@ const ENTITY_HISTORY = [];
     if (c.entityState === 'detected') return;
     const t1 = plus(t0, 4);
     if (c.entityState === 'not_found') {
-      push('company', c.id, 'detected', 'not_found', 'svc-brightdata', trg, t1, 'Neither Apollo nor Bright Data found the company.');
+      push('company', c.id, 'detected', 'not_found', 'svc-brightdata', trg, t1, 'The company was not found.');
       return;
     }
     const essentials = c.sizeEmployees && c.industryCode && c.domain;
@@ -5060,6 +5060,23 @@ function serviceLabel(id) {
   if (!s) return id || '';
   if (s.board) return (s.input === 'companies' ? s.name : s.board) + ' · ' + s.provider;
   return s.provider && s.name.indexOf(s.provider) < 0 ? s.name + ' · ' + s.provider : s.name;
+}
+// Portal en que se publicó la vacante (Job portal): el de su servicio de origen; sin servicio,
+// el que registró n8n. null si la cargó una persona; '' si no se sabe.
+function vacancyPortal(v) {
+  if (!v || v.sourcePortal === 'manual' || (!v.originServiceId && !v.sourcePortal)) return null;
+  const s = v.originServiceId ? engineService(v.originServiceId) : null;
+  return (s && s.board) || portalLabel(v.sourcePortal);
+}
+function vacancyPortalText(v, manualText) {
+  const p = vacancyPortal(v);
+  return p === null ? manualText : (p || 'Not recorded');
+}
+// Portales de los servicios de vacantes, sin repetir: Indeed, Glassdoor, LinkedIn.
+function vacancyPortals() {
+  const out = [];
+  ENGINE_SERVICES.forEach(function (s) { if (s.stage === 'vacancies' && s.board && out.indexOf(s.board) < 0) out.push(s.board); });
+  return out;
 }
 function stageLabel(key) { const s = ENGINE_STAGES.find(function (x) { return x.key === key; }); return s ? s.label : key; }
 function servicesForStage(stage) {

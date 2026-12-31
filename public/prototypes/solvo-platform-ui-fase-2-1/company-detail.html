@@ -609,7 +609,6 @@
         specRow('Founded', company.yearFounded ? String(company.yearFounded) : '<em>Unknown</em>') +
         specRow('Triggers', (company.triggerIds || []).length ? esc(company.triggerIds.map(triggerName).join(', ')) : '<em>Created in the platform</em>',
           'Triggers that found the company') +
-        (company.engineLinked ? specRow('Source', company.originServiceId ? esc(serviceLabel(company.originServiceId)) : '<em>Not enriched</em>', 'Service that found the company') : '') +
         specRow('HQ country', esc(countryName(company.countryCode))) +
         specRow('HQ ' + ((engineCountry(company.countryCode) || {}).divisionLabel || 'division').toLowerCase(),
           company.divisionCode ? esc(divisionName(company.divisionCode)) + ' <span class="vd-raw">' + esc(company.divisionCode) + '</span>' : '<em>Unknown</em>') +
@@ -843,7 +842,7 @@
         ? stateBadge(map, h.from) + '<span class="vd-tl-arrow">&rarr;</span>' + stateBadge(map, h.to)
         : stateBadge(map, h.to);
       const meta = [
-        h.serviceId ? esc(serviceName(h.serviceId)) : 'Solvo Platform',
+        h.serviceId ? null : 'Solvo Platform',
         h.triggerId ? esc(triggerName(h.triggerId)) : null,
         esc(formatWhen(h.at))
       ].filter(Boolean).join('<span class="vd-dot">·</span>');
@@ -945,9 +944,9 @@
       }).join('') + renderOtherContacts();
     }
 
-    // Origen: el servicio que encontró a la persona; sin servicio, la cargó alguien a mano.
+    // El decisor sin servicio de origen lo cargó una persona.
     function dmProviders(p) {
-      return '<div class="cd4-prov"><b>Source</b> ' + (p.originServiceId ? esc(serviceLabel(p.originServiceId)) : 'Added manually') + '</div>';
+      return p.originServiceId ? '' : '<div class="cd4-prov">Added manually</div>';
     }
     // Lo que habilita el rol según la tabla de roles de decisor.
     function dmFlags(role) {

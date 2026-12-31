@@ -410,12 +410,6 @@
         test: function (c, v) { return (c.triggerIds || []).some(function (t) { return v.indexOf(t) !== -1; }); }
       },
       {
-        key: 'source', group: 'Company', label: 'Source', type: 'multi', cols: 1, def: [],
-        options: function () { return servicesForStage('enrichment').map(function (svc) { return { value: svc.id, label: serviceLabel(svc.id) }; }); },
-        chip: function (v) { return 'Source: ' + (v.length === 1 ? serviceLabel(v[0]) : v.length); },
-        test: function (c, v) { return v.indexOf(c.originServiceId) !== -1; }
-      },
-      {
         key: 'icp', group: 'Company', label: 'ICP score', type: 'multi', cols: 1, def: [],
         hint: 'Company fit score, from 0 to 100.',
         options: [
@@ -948,10 +942,9 @@
       return out;
     }
     const POSITION_CONTACT_COLUMNS = ['Position'].concat(EXPORT_COLUMNS_PROSPECTS.slice(0, EXPORT_COLUMNS_PROSPECTS.indexOf('Detected Positions_genai') + 1),
-      ['Vacancies_genai', 'Vacancy Portal URLs_genai', 'Vacancy Platform URLs_genai', 'Vacancy Triggers_genai', 'Vacancy Sources_genai',
+      ['Vacancies_genai', 'Vacancy Portal URLs_genai', 'Vacancy Platform URLs_genai', 'Vacancy Triggers_genai', 'Vacancy Job Portals_genai',
        'Role_genai', 'ICP Score_genai', 'Lead Summary_genai', 'Pipeline Stage_genai', 'Last Contacted_genai', 'Detected_genai',
-       'Company ID_genai', 'Company Platform URL_genai', 'Company Source_genai', 'Contact Source_genai', 'Decision Maker Status_genai']);
-    function companySourceLabel(c) { return c && c.originServiceId ? serviceLabel(c.originServiceId) : ''; }
+       'Company ID_genai', 'Company Platform URL_genai', 'Decision Maker Status_genai']);
     function platformUrl(page, id) { return new URL(page + '?id=' + encodeURIComponent(id), location.href).href; }
     // Un archivo por posición del catálogo que tienen las empresas del recorte. En cada empresa,
     // sus vacantes de esa posición dan los títulos, los enlaces del portal y los de Solvo Platform,
@@ -989,11 +982,9 @@
               'Vacancy Portal URLs_genai': vacs.map(function (v) { return v.jobUrl || ''; }).join(' | '),
               'Vacancy Platform URLs_genai': vacs.map(function (v) { return platformUrl('vacancy-detail.html', v.id); }).join(' | '),
               'Vacancy Triggers_genai': vacs.map(function (v) { return (v.triggerIds || []).map(triggerName).join(', '); }).join(' | '),
-              'Vacancy Sources_genai': vacs.map(function (v) { return v.originServiceId ? serviceLabel(v.originServiceId) : 'Manual'; }).join(' | '),
+              'Vacancy Job Portals_genai': vacs.map(function (v) { return vacancyPortalText(v, 'Manual'); }).join(' | '),
               'Role_genai': role ? role.label : '',
               'Company Platform URL_genai': platformUrl('company-detail.html', companyId),
-              'Company Source_genai': companySourceLabel(companies.find(function (c) { return c.id === companyId; })),
-              'Contact Source_genai': !ct.id ? '' : (ct.originServiceId ? serviceLabel(ct.originServiceId) : 'Manual'),
               'Decision Maker Status_genai': ct.roleCode ? ((DM_STATES[ct.dmResult || 'found'] || {}).label || '') : '',
               __record: ct
             }));
@@ -1049,7 +1040,7 @@
             'País': countryName(v.countryCode), 'División': divisionName(v.divisionCode),
             'Ciudad': v.cityId ? cityName(v.cityId) : (v.cityRaw || ''),
             'Trigger': (v.triggerIds || []).map(triggerName).join(' | '),
-            'Fuente': v.originServiceId ? serviceLabel(v.originServiceId) : 'Manual',
+            'Fuente': vacancyPortalText(v, 'Manual'),
             'Estado de la vacante': v.entityState || '',
             __record: v
           }, salaryCells(v)));

@@ -182,8 +182,8 @@
          Salario    USD anual primero (filtro, orden y export como antes); el publicado,
                     con su moneda y periodo, con menos jerarquía cuando no es USD/año.
          Export     las filas de rbac (buildVacancyExportRows) se extienden acá, una
-                    vacante a la vez, con País, División, Ciudad, Trigger y Fuentes; la
-                    columna Fuente (portal) pasa a ser Fuentes (todos los servicios).
+                    vacante a la vez, con País, División, Ciudad, Trigger y Fuente, que es
+                    el portal en que se publicó.
        ------------------------------------------------------------------------ */
     /* ========================================================================
        Open Positions — listado de vacantes detectadas y calificadas.
@@ -278,8 +278,8 @@
       },
 
       // ---- Origin ----
-      // Qué trigger trajo la vacante y qué servicios la encontraron. Reemplazan a
-      // "Detected by" (pipeline) y "Job portal" de Release 3.
+      // Qué trigger trajo la vacante y en qué portal se publicó. Trigger reemplaza a
+      // "Detected by" (pipeline) de Release 3; Job portal se filtra por el portal, sin el proveedor.
       {
         key: 'trigger', group: 'Origin', label: 'Trigger', type: 'multi', cols: 1, def: [],
         hint: 'Trigger that found the vacancy.',
@@ -292,12 +292,13 @@
         test: function (vac, v) { return (vac.triggerIds || []).some(function (t) { return v.indexOf(t) !== -1; }); }
       },
       {
-        key: 'sourceService', group: 'Origin', label: 'Source', type: 'multi', cols: 1, def: [],
+        key: 'jobPortal', group: 'Origin', label: 'Job portal', type: 'multi', cols: 1, def: [],
+        hint: 'Where the vacancy was published.',
         options: function () {
-          return servicesForStage('vacancies').map(function (svc) { return { value: svc.id, label: serviceLabel(svc.id) }; });
+          return vacancyPortals().map(function (p) { return { value: p, label: p }; });
         },
-        chip: function (v) { return 'Source: ' + (v.length === 1 ? serviceLabel(v[0]) : v.length); },
-        test: function (vac, v) { return v.indexOf(vac.originServiceId) !== -1; }
+        chip: function (v) { return 'Portal: ' + v.join(', '); },
+        test: function (vac, v) { return v.indexOf(vacancyPortal(vac)) !== -1; }
       },
 
       // ---- Location ----
@@ -918,7 +919,7 @@
           // La ciudad fuera del catálogo se entrega como la publicó el aviso.
           'Ciudad': v.cityId ? cityName(v.cityId) : (v.cityRaw || ''),
           'Trigger': (v.triggerIds || []).map(triggerName).join(' | '),
-          'Fuente': v.originServiceId ? serviceLabel(v.originServiceId) : 'Manual',
+          'Fuente': vacancyPortalText(v, 'Manual'),
           'Estado de la vacante': v.entityState || ''
         }, salaryCells(v), exportedCells(v));
       });
